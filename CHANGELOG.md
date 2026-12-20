@@ -1,33 +1,10 @@
 # Changelog
 
-The starter's releases: each heading is a tag, `starter-<version>`, on the merged `main`.
-`VERSION` is not the starter's version; it belongs to the plugin built from it.
-
-## Unreleased
-
-- Library: `Spectrum.h` and `SpectralNodes.h`, a reusable FFT base with tilt, bin gate and freeze, and
-  `sketch/spectral.html` to start a spectral pedal from.
-- A capsule can have latency (`latencySamples`): the host is told, and bypass is delayed to match.
-- UI: a capsule can supply its own whole page, `ui/index.html`, with images and fonts in any
-  folders. `plugin.js` links its controls to the parameters (`window.plugin.link`), and the same
-  file still opens in a browser as a mock-up. Capsules with only `ui/capsule.js` work as before.
-- UI: right-clicking a control opens the MIDI menu without also moving it.
-- UI: typed values work on a capsule's own page too. Mark the text that shows a value, or a
-  control's name, with `data-value` and double-clicking it opens the typing box (`typing.js`).
-
-## 0.2.0
-
-- Typed values: every knob shows its value in its unit ("340 ms", "1.20 s", "12.0 kHz",
-  "+6.0 dB", a step's name), and a value can be typed into it in those units. Any control can
-  use the typing box (`value-entry.js`); a capsule may describe its controls itself (#2).
-- MIDI: a controller button steps a pedal choice of any number of positions, not just 3.
-- UI: `local-state.js` (`announceLocal`) lets a capsule's own controls redraw after changes
-  made on the page, which JUCE's states don't report to their listeners; `value-entry.js`'s
-  default setter now tells the listeners too, so typed values show.
-- Editor: the window opens at the capsule's design size (`editorWidth`, `editorHeight` in
-  `Capsule.h`), not a fixed 360 x 280.
-
 ## 0.1.0
 
-- Plugin Starter: a pass-through with one parameter (Output Gain), a one-knob WebView UI, MIDI
-  learn and the default CC map, cut from Time Looper 1.0.0.
+First build, from the Spectral Five sketch (v2.4).
+
+- **Drive** into the spectrum, 4 times oversampled.
+- **Tilt / Weight, Bin Gate and Freeze / Blend,** on a 512-point FFT.
+- **Mix,** and **Delta** to hear only what the plugin changes.
+- **MIDI:** the sketch's CCs, and MIDI learn.

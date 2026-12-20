@@ -5,13 +5,37 @@ edits this file (CONTRIBUTING.md).
 
 ## What it is
 
+A stereo spectral effect: drive into a 512-point FFT, then tilt, a gate on each frequency bin, and a freeze.
+It is the Spectral Five sketch (`source/capsules/spectral-five/handoff/sketch.html`) as a plugin.
+
 ## Targets
+
+AU, AUv3, VST3, CLAP and Standalone on macOS 11 or newer. VST3 and Standalone on Windows and Linux.
 
 ## Fixed identifiers
 
+Product name `Spectral Five`, bundle and CLAP id `com.ruminationlab.spectralfive`, AU `aumf` `Spc5` `Rmlb`.
+Final from the first release, as are the parameter ids and ranges.
+
 ## Parameters
 
+Each one's id, range and default is in [CONTROLS.md](CONTROLS.md).
+
+- **Drive:** up pushes the sound into a soft ceiling, which fades in over the first 6 dB; down only turns it
+  down. 0 dB is untouched. It is ahead of the gate, so it also pushes the sound into the Threshold.
+- **Tilt Slope, Tilt Pivot:** tips the spectrum about the pivot, in dB per octave, up to 24 dB either way.
+- **Gate Threshold, Smooth, Mode:** Keep lets through the bins above the threshold, Inverse the ones below.
+  A bin opens over 6 dB centred on the threshold. Smooth is how slowly it opens and shuts.
+- **Freeze:** holds the spectrum from the moment it goes on. **Blend** fades from the live sound to the held one.
+  **Phase** is how the held sound moves: Live follows the input, Locked carries on at the pitches that were
+  frozen, Jitter is the same but rougher and wider.
+- **Mix:** the input to the wet sound. **Audition** on Delta plays the wet less the input, whatever Mix is.
+- **Bypass** on Tilt, Gate and Freeze takes that one out.
+
 ## Signal path
+
+Input, Drive, FFT, Tilt, Gate, Freeze, two empty slots, inverse FFT, then Mix or Delta with the input. Mix and
+Delta use the input from before Drive, in line with the wet sound. Latency is 560 samples, told to the host.
 
 ## MIDI control
 
@@ -72,6 +96,13 @@ mappings loads with none.
 
 ## State
 
+Every parameter and learned MIDI mapping is saved with the project except Freeze: what was frozen isn't saved, so
+a project that came back frozen would hold silence.
+
 ## UI
 
+The sketch's panel and display, with the panel and nameplate rendered in Blender.
+
 ## Out of scope
+
+Host tempo: nothing in it is timed. Slots 4 and 5 are empty, for later.

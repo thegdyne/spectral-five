@@ -1,0 +1,22 @@
+{
+  "plugin": "Spectral Five",
+  "version": 1,
+  "channel": "all",
+  "message": "cc",
+  "parameters": [
+    { "id": "pre_gate_drive", "name": "Drive", "kind": "continuous", "cc": 21 },
+    { "id": "tilt_slope", "name": "Tilt Slope", "kind": "continuous", "cc": 22 },
+    { "id": "tilt_pivot", "name": "Tilt Pivot", "kind": "continuous", "cc": 23 },
+    { "id": "gate_threshold", "name": "Gate Threshold", "kind": "continuous", "cc": 24 },
+    { "id": "gate_smooth", "name": "Gate Smooth", "kind": "continuous", "cc": 25 },
+    { "id": "freeze_blend", "name": "Freeze Blend", "kind": "continuous", "cc": 26 },
+    { "id": "mix", "name": "Mix", "kind": "continuous", "cc": 59 },
+    { "id": "gate_mode", "name": "Gate Mode", "kind": "choice", "cc": 82, "options": ["Keep", "Inverse"], "values": "pedal" },
+    { "id": "freeze_phase", "name": "Freeze Phase", "kind": "choice", "cc": 85, "options": ["Live", "Locked", "Jitter"], "values": "pedal" },
+    { "id": "audition", "name": "Audition", "kind": "choice", "cc": 87, "options": ["Wet", "Delta"], "values": "pedal" },
+    { "id": "tilt_bypass", "name": "Tilt Bypass", "kind": "toggle", "cc": 81 },
+    { "id": "gate_bypass", "name": "Gate Bypass", "kind": "toggle", "cc": 83 },
+    { "id": "freeze_latch", "name": "Freeze", "kind": "toggle", "cc": 84 },
+    { "id": "freeze_bypass", "name": "Freeze Bypass", "kind": "toggle", "cc": 86 }
+  ]
+}

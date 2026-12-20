@@ -12,7 +12,8 @@ in every capsule, all in namespace `capsule`: its parameter lists (`Parameters.h
 (`midi-map.json`), its page or its controls, with its images and fonts (`ui/`), and its own tests (`tests/`). Everything else
 in `source/` is the framework. `CAPSULE_DIR` in CMakeLists.txt picks the capsule: it is on the
 include path, so the framework includes `<Capsule.h>` and `<Parameters.h>` by name, and CMake
-builds only that capsule's sources, `ui/` folder, map and tests. There is one capsule, `example`.
+builds only that capsule's sources, `ui/` folder, map and tests. The capsules are `example` and
+`spectral-five` (built here).
 
 ## Signal path
 
@@ -20,14 +21,15 @@ Stereo out; the input is mono or stereo. In `PluginProcessor::processBlock`:
 
 1. MIDI CCs are applied to parameters (`receiveMidi`, see SPEC.md "MIDI control").
 2. A mono input is copied to the right channel.
-3. The capsule's `process`, in place. The example capsule applies Output Gain
-   (`OutputGain.h` in the capsule): -60 to 0 dB, ramped over 20 ms to each new value, linear in
-   amplitude. At its default (0 dB) the plugin passes audio through unchanged.
+3. The capsule's `process`, in place. Spectral Five (`Capsule.h`): `Drive`, then a 512-point `Spectrum`
+   whose bins go through `SpectralTilt`, `SpectralGate` and `SpectralFreeze`, then the mix with the dry
+   input. All four are library blocks. The dry signal skips Drive and is held back to line up. `change()` is
+   called with the bins once per hop (128 samples), and is where a new spectral effect goes. It also keeps
+   64 of the left side's bins for the page's display, which `live()` sends.
 
-No latency, unless the capsule has `latencySamples`: the host is told it, and bypass is as late, so
+Spectral Five's latency is 560 samples: the FFT's 512 and 48 for Drive's oversampling. A capsule has no latency unless the capsule has `latencySamples`: the host is told it, and bypass is as late, so
 switching it doesn't jump (`engine/DryDelay.h`, which a capsule can use for its own dry signal too). The tail is none unless the capsule has `tailSeconds`. Bypassed (`processBlockBypassed`), MIDI is still applied and a mono input
-is still copied to both sides; the capsule's `process` is not called. (The example's gain, on
-re-enable, ramps from the last gain it rendered.)
+is still copied to both sides; the capsule's `process` is not called.
 
 ## Parameters
 

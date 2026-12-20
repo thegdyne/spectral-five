@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Spectral Five</title>
+<!-- The link to the plugin. Opened in a browser there is no such file: the page runs alone, with no sound
+     (../handoff/sketch.html has sound). -->
+<script type="module" src="./plugin/plugin.js"></script>
+<!-- The panel parts. These addresses work from disk and in the plugin (source/ui/PageFiles.cmake). -->
+<link rel="stylesheet" href="../../../library/rumination-lab/page/lab.css">
+<script src="../../../library/rumination-lab/page/parts/strips.js"></script>
+<script src="../../../library/rumination-lab/page/lab.js"></script>
+<style>
+  /* The panel. Its boxes are drawn in faceplate.png: ../panel.json has the same numbers. */
+  .stage { width: 1120px; height: 750px; background-image: url("./assets/faceplate.png"); }
+  .stage > * { position: absolute; }
+  .top { left: 50px; width: 1020px; top: 16px; height: 34px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+  #meter { justify-self: end; width: 110px; }
+  .screen { left: 50px; top: 64px; width: 664px; height: 200px; padding: 8px; }   /* the brass frame is in faceplate.png */
+  #spectrum { display: block; width: 100%; height: 100%; }
+  .box { display: flex; flex-direction: column; gap: 12px; padding: 14px 20px 16px; }
+  #output { left: 730px; top: 64px; width: 340px; height: 341px; }
+  #drive { left: 50px; top: 419px; width: 120px; height: 245px; }
+  #tilt { left: 186px; top: 419px; width: 284px; height: 245px; }
+  #gate { left: 486px; top: 419px; width: 284px; height: 245px; }
+  #freeze { left: 786px; top: 419px; width: 284px; height: 245px; }
+  #slot4 { left: 50px; top: 678px; width: 502px; height: 44px; opacity: 0.6; }
+  #slot5 { left: 568px; top: 678px; width: 502px; height: 44px; opacity: 0.6; }
+  /* As in the sketch (library, sketch.css). */
+  .controls { display: flex; justify-content: space-around; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .controls .ctrl, .controls .fader-ctrl { min-width: 74px; }
+  .controls .ctrl { padding-top: 13px; }
+  .controls .ctrl > .cc-badge { top: -2px; right: auto; left: 50%; transform: translateX(-50%); }
+  .controls.faders { flex-wrap: nowrap; align-items: stretch; height: 250px; }
+  .controls.stack { flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; }
+  .box .pill-ctrl { min-width: 92px; }
+</style>
+</head>
+<body>
+
+<div class="stage-wrap">
+  <div class="stage" id="stage">
+    <div class="top">
+      <div class="subbrand">Rumination Lab</div>
+      <div class="nameplate picture"><img src="./assets/nameplate.png" alt="Spectral Five"></div>
+      <div id="meter" title="Output, left and right, -60 to 0 dB"></div>
+    </div>
+
+    <div class="screen"><canvas id="spectrum" width="1120" height="360"></canvas></div>
+    <div class="box" id="output">
+      <div class="section-label"><span>Output</span></div>
+      <div class="controls faders" id="masterRow"></div>
+      <div class="controls" id="masterButtons"></div>
+    </div>
+
+    <div class="box" id="drive">
+      <div class="section-label"><span>Drive</span></div>
+      <div class="controls" id="driveRow"></div>
+    </div>
+    <div class="box" id="tilt">
+      <div class="section-label"><span>1. Tilt / Weight</span></div>
+      <div class="controls" id="tiltRow"></div>
+      <div class="controls" id="tiltButtons"></div>
+    </div>
+    <div class="box" id="gate">
+      <div class="section-label"><span>2. Bin Gate</span></div>
+      <div class="controls" id="gateRow"></div>
+      <div class="controls" id="gateButtons"></div>
+    </div>
+    <div class="box" id="freeze">
+      <div class="section-label"><span>3. Freeze / Blend</span></div>
+      <div class="controls" id="freezeRow"></div>
+      <div class="controls stack" id="freezeButtons"></div>
+    </div>
+
+    <div class="box" id="slot4"><div class="section-label"><span>4. THRU</span></div></div>
+    <div class="box" id="slot5"><div class="section-label"><span>5. THRU</span></div></div>
+  </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const plugin = window.plugin;   // undefined in a browser
+
+  // ---- controls, as in the sketch. The plugin has the same ids, ranges and defaults (../Parameters.h) ----
+  const c = Lab.controls([
+    { id: "pre_gate_drive", name: "Drive",     min: -24,  max: 24,   def: 0,    unit: "dB", cc: 21 },
+
+    { id: "tilt_slope",     name: "Slope",     min: -12,  max: 12,   def: 0,    unit: "dB", cc: 22 },
+    { id: "tilt_pivot",     name: "Pivot",     min: 100,  max: 8000, def: 1000, unit: "Hz", cc: 23, skew: 0.3 },
+    { id: "tilt_bypass",    name: "Bypass",    kind: "toggle", def: 0, cc: 81 },
+
+    { id: "gate_threshold", name: "Threshold", min: -96,  max: 24,   def: -96,  unit: "dB", cc: 24 },
+    { id: "gate_smooth",    name: "Smooth",    min: 0,    max: 1,    def: 0.35, unit: "%",  cc: 25 },
+    { id: "gate_mode",      name: "Mode",      labels: ["Keep", "Inverse"], def: 0, cc: 82 },
+    { id: "gate_bypass",    name: "Bypass",    kind: "toggle", def: 0, cc: 83 },
+
+    { id: "freeze_blend",   name: "Blend",     min: 0,    max: 1,    def: 0.65, unit: "%",  cc: 26 },
+    { id: "freeze_latch",   name: "Freeze",    kind: "toggle", def: 0, cc: 84 },
+    { id: "freeze_phase",   name: "Phase",     labels: ["Live", "Locked", "Jitter"], def: 1, cc: 85 },
+    { id: "freeze_bypass",  name: "Bypass",    kind: "toggle", def: 0, cc: 86 },
+
+    { id: "mix",            name: "Mix",       min: 0,    max: 1,    def: 1,    unit: "%",  cc: 59 },
+    { id: "audition",       name: "Audition",  labels: ["Wet", "Delta"], def: 0, cc: 87 }
+  ]);
+
+  const put = (id, part) => { document.getElementById(id).appendChild(part.el); return part; };
+
+  put("driveRow", Lab.knob(c.pre_gate_drive, { colour: "var(--amber)" }));
+  put("tiltRow", Lab.knob(c.tilt_slope, { colour: "var(--amber)" }));
+  put("tiltRow", Lab.knob(c.tilt_pivot, { colour: "var(--amber)" }));
+  put("tiltButtons", Lab.button(c.tilt_bypass));
+
+  put("gateRow", Lab.knob(c.gate_threshold, { colour: "var(--coral)" }));
+  put("gateRow", Lab.knob(c.gate_smooth, { colour: "var(--coral)" }));
+  put("gateButtons", Lab.choice(c.gate_mode));
+  put("gateButtons", Lab.button(c.gate_bypass));
+
+  put("freezeRow", Lab.knob(c.freeze_blend, { colour: "var(--cyan)" }));
+  put("freezeButtons", Lab.button(c.freeze_latch));
+  put("freezeButtons", Lab.choice(c.freeze_phase));
+  put("freezeButtons", Lab.button(c.freeze_bypass));
+
+  put("masterRow", Lab.fader(c.mix));
+  put("masterButtons", Lab.choice(c.audition));
+
+  const hitMeter = Lab.meter(document.getElementById("meter"), 2);
+  const canvas = document.getElementById("spectrum");
+  const ctx = canvas.getContext("2d");
+
+  // ---- the display ----
+
+  // What the plugin last sent (live() in ../Capsule.h): 64 bins, evenly spaced by pitch. Levels are in dB.
+  const BINS = 64, SIZE = 512, LAST = SIZE / 2;   // SIZE as in Capsule.h
+  const nothing = value => new Array(BINS).fill(value);
+  const heard = { before: nothing(-100), gateIn: nothing(-100), after: nothing(-100), held: nothing(-100), gate: nothing(0), drift: nothing(0), rate: [48000] };
+
+  // Everything the display shows, from that and the controls.
+  function spectrumNow() {
+    const value = id => c[id].getScaledValue(), binHz = heard.rate[0] / SIZE;
+    const tiltBypass = c.tilt_bypass.isOn(), pivot = value("tilt_pivot");
+    const tiltAt = bin => (tiltBypass ? 0 : Math.max(-24, Math.min(24, value("tilt_slope") * Math.log2(Math.max(20, bin * binHz) / pivot))));
+    const pivotBin = Math.max(1, Math.min(LAST, Math.round(pivot / binHz)));
+    return {
+      bins: BINS,
+      preTilt: heard.before,
+      tilt: nothing(0).map((_, i) => tiltAt(Math.round(Math.pow(LAST, i / (BINS - 1))))),
+      tiltBypass,
+      pivotHz: Math.round(pivot),
+      pivotX: Math.log(pivotBin) / Math.log(LAST),
+      loDb: Math.round(tiltAt(1)),
+      hiDb: Math.round(tiltAt(LAST)),
+      driveDb: Math.round(value("pre_gate_drive")),
+      gateIn: heard.gateIn,
+      pre: heard.after,
+      gateGain: heard.gate,
+      gateBypass: c.gate_bypass.isOn(),
+      gateInverse: value("gate_mode") > 0,
+      gateSmoothPct: Math.round(value("gate_smooth") * 100),
+      thr: value("gate_threshold"),
+      frozen: heard.held,
+      phaseDrift: heard.drift,
+      freezeBypass: c.freeze_bypass.isOn(),
+      freezeBlendPct: Math.round(value("freeze_blend") * 100),
+      phaseMode: value("freeze_phase"),
+      latching: c.freeze_latch.isOn()
+    };
+  }
+
+  function drawSpectrum(spec) {
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.fillStyle = "#080808";
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle horizontal dB grid
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      const y = (h * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    const { bins, preTilt, tilt, tiltBypass, pivotHz, pivotX, loDb, hiDb, driveDb, gateIn, pre, gateGain, gateBypass, gateInverse, gateSmoothPct, thr, frozen, phaseDrift, freezeBypass, freezeBlendPct, phaseMode, latching } = spec;
+    const step = w / (bins - 1);
+
+    const dbToY = (db) => {
+      const norm = Math.max(0, Math.min(1, (db + 96) / 120)); // -96 to +24 dB, as Threshold
+      return h - norm * (h - 20) - 10;
+    };
+    const tiltToY = (db) => {
+      const norm = (db + 24) / 48;
+      return h - Math.max(0, Math.min(1, norm)) * (h - 28) - 14;
+    };
+
+    // Pre-tilt ghost outline behind gated bars
+    if (preTilt) {
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.24)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < bins; i++) {
+        const x = i * step;
+        const y = dbToY(preTilt[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Post-tilt live spectrum bars (opacity & colour track continuous gateGain[i])
+    const barW = Math.max(1, step - 1);
+    for (let i = 0; i < bins; i++) {
+      const x = i * step;
+      const y = dbToY(pre[i]);
+      const g = gateGain[i];
+      if (gateBypass) {
+        ctx.fillStyle = "rgba(235, 190, 90, 0.52)";
+      } else if (g > 0.05) {
+        const r = Math.round(220 + (235 - 220) * g);
+        const gr = Math.round(90 + (190 - 90) * g);
+        const b = Math.round(75 + (90 - 75) * g);
+        const a = 0.22 + 0.56 * g;
+        ctx.fillStyle = "rgba(" + r + "," + gr + "," + b + "," + a.toFixed(2) + ")";
+      } else {
+        ctx.fillStyle = "rgba(220, 90, 75, 0.2)";
+      }
+      ctx.fillRect(x, y, barW, h - y);
+
+      // Thin top cap showing exact per-bin gate gain (moves visibly as Smooth ramps)
+      if (!gateBypass) {
+        const gy = h - 6 - g * 18;
+        ctx.fillStyle = "rgba(235, 110, 90, 0.85)";
+        ctx.fillRect(x, gy, barW, 2);
+      }
+    }
+
+    // What the gate hears, to read against the Threshold line
+    if (gateIn && !gateBypass) {
+      ctx.strokeStyle = "rgba(235, 110, 90, 0.55)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < bins; i++) {
+        const x = i * step;
+        const y = dbToY(gateIn[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Tilt curve overlay (-24 to +24 dB mapped across display height)
+    if (tilt) {
+      ctx.strokeStyle = tiltBypass ? "rgba(235, 190, 90, 0.25)" : "rgba(245, 185, 65, 0.92)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < bins; i++) {
+        const x = i * step;
+        const y = tiltToY(tilt[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    // Pivot vertical marker + label
+    if (typeof pivotX === "number") {
+      const px = pivotX * w;
+      ctx.strokeStyle = tiltBypass ? "rgba(245, 185, 65, 0.22)" : "rgba(245, 185, 65, 0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(px, 10);
+      ctx.lineTo(px, h - 10);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = tiltBypass ? "rgba(245, 185, 65, 0.4)" : "rgba(245, 185, 65, 0.95)";
+      ctx.font = "16px monospace";
+      ctx.fillText(pivotHz + " Hz", Math.min(w - 96, Math.max(8, px + 6)), 26);
+    }
+
+    // Edge gain readouts for Node 1
+    const fmtDb = (v) => (v > 0 ? "+" + v : String(v)) + " dB";
+    ctx.fillStyle = tiltBypass ? "rgba(255,255,255,0.35)" : "rgba(245, 185, 65, 0.9)";
+    ctx.font = "15px monospace";
+    ctx.fillText("LO " + fmtDb(loDb), 12, h - 12);
+    ctx.fillText("HI " + fmtDb(hiDb), w - 110, h - 12);
+
+    // Gate threshold line & shaded reject region (Keep vs Inverse)
+    const ty = dbToY(thr);
+    if (!gateBypass) {
+      ctx.fillStyle = "rgba(220, 90, 75, 0.08)";
+      if (gateInverse) {
+        ctx.fillRect(0, 0, w, ty);
+      } else {
+        ctx.fillRect(0, ty, w, h - ty);
+      }
+    }
+    ctx.strokeStyle = gateBypass ? "rgba(235, 110, 90, 0.25)" : "rgba(235, 110, 90, 0.9)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash(gateBypass ? [3, 6] : [8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(0, ty);
+    ctx.lineTo(w, ty);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Node 2 HUD readout (Mode, Smooth %, Bypass)
+    const gateText = gateBypass
+      ? "GATE BYPASS"
+      : ("GATE " + (gateInverse ? "INV" : "KEEP") + "  DRV " + (driveDb > 0 ? "+" : "") + (driveDb || 0) + "  THR " + Math.round(thr) + "  SM " + gateSmoothPct + "%");
+    ctx.fillStyle = gateBypass ? "rgba(235, 110, 90, 0.4)" : "rgba(235, 110, 90, 0.95)";
+    ctx.font = "14px monospace";
+    ctx.fillText(gateText, 12, 24);
+
+    // Frozen reference trace + Node 3 HUD readout
+    const phaseLabel = phaseMode === 1 ? "LOCKED" : (phaseMode === 2 ? "JITTER" : "LIVE");
+    const freezeText = freezeBypass
+      ? "FREEZE BYPASS"
+      : ("FREEZE " + (latching ? "ON" : "OFF") + "  BL " + freezeBlendPct + "%  PH " + phaseLabel);
+    ctx.fillStyle = (freezeBypass || !latching) ? "rgba(100, 210, 225, 0.45)" : "rgba(100, 210, 225, 0.95)";
+    ctx.font = "14px monospace";
+    ctx.fillText(freezeText, w - 310, 24);
+
+    if (latching && !freezeBypass) {
+      const blendAlpha = 0.22 + 0.72 * (freezeBlendPct / 100);
+
+      // Translucent area fill under the latched freeze curve
+      ctx.fillStyle = "rgba(100, 210, 225, " + (0.06 + 0.16 * (freezeBlendPct / 100)).toFixed(2) + ")";
+      ctx.beginPath();
+      for (let i = 0; i < bins; i++) {
+        const x = i * step;
+        const y = dbToY(frozen[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.lineTo((bins - 1) * step, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Latched magnitude trace
+      ctx.strokeStyle = "rgba(100, 210, 225, " + blendAlpha.toFixed(2) + ")";
+      ctx.lineWidth = 2.5;
+      if (phaseMode === 2) ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      for (let i = 0; i < bins; i++) {
+        const x = i * step;
+        const y = dbToY(frozen[i]);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Top phase-activity strip showing Locked advance vs Jitter drift per bin
+      if (phaseDrift) {
+        let maxDrift = 0;
+        for (let i = 0; i < bins; i++) {
+          const d = phaseDrift[i];
+          if (d > maxDrift) maxDrift = d;
+          const x = i * step;
+          const stripH = 2 + d * 10;
+          ctx.fillStyle = phaseMode === 2
+            ? "rgba(140, 235, 245, " + (0.25 + 0.7 * d).toFixed(2) + ")"
+            : "rgba(100, 210, 225, " + (0.2 + 0.5 * d).toFixed(2) + ")";
+          ctx.fillRect(x, 34, Math.max(1, step - 1), stripH);
+        }
+        ctx.fillStyle = "rgba(100, 210, 225, 0.85)";
+        ctx.font = "13px monospace";
+        ctx.fillText("PH-DRIFT " + Math.round(maxDrift * 100) + "%", w - 165, 44);
+      }
+    }
+  }
+
+  // Once a screen frame at most, after a control or the sound has changed.
+  let waiting = false;
+  function redraw() {
+    if (waiting) return;
+    waiting = true;
+    requestAnimationFrame(() => {
+      waiting = false;
+      drawSpectrum(spectrumNow());
+    });
+  }
+  Object.values(c).forEach(control => control.valueChangedEvent.addListener(redraw));
+  redraw();
+
+  Lab.fit(document.getElementById("stage"), ...(plugin ? [0, 0] : [20, 20]));
+
+  if (plugin) {
+    for (const [id, control] of Object.entries(c)) plugin.link(id, control);
+    plugin.onLive((live, changed) => {
+      if (changed.includes("out")) hitMeter(live.out);
+      Object.keys(heard).forEach(name => { if (live[name]) heard[name] = live[name]; });
+      if (changed.some(name => name in heard)) redraw();
+    });
+  }
+});
+</script>
+</body>
+</html>
