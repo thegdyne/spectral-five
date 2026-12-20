@@ -2,6 +2,7 @@
 // so this is what builds and runs them here.
 
 #include "../source/library/rumination-lab/sound/Capacitors.h"
+#include "../source/library/rumination-lab/sound/Drive.h"
 #include "../source/library/rumination-lab/sound/Echo.h"
 #include "../source/library/rumination-lab/sound/Looper.h"
 #include "../source/library/rumination-lab/sound/Lorenz.h"
@@ -10,6 +11,7 @@
 #include "../source/library/rumination-lab/sound/SpectralNodes.h"
 #include "engine/DryDelay.h"
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <memory>
@@ -128,6 +130,66 @@ TEST_CASE ("Library: the Lorenz sources move, and a capacitor fires", "[library]
     }
     CHECK (burst.sensible);
     CHECK (burst.peak > 0.001f);
+}
+
+TEST_CASE ("Library: drive is untouched at 0 dB, turns down below it, and stays under its ceiling above", "[library]")
+{
+    const auto play = [] (float db, float level) {
+        rumination::Drive drive;
+        drive.set ({ db });
+        drive.prepare (rate);
+        Heard heard;
+        for (int i = 0; i < second / 10; ++i)
+            heard.add (drive.tick ({ level * burstAt (i), level * burstAt (i) }));
+        return heard;
+    };
+
+    rumination::Drive drive;
+    engine::DryDelay dry;
+    drive.prepare (rate);
+    dry.prepare (rumination::Drive::latencySamples);
+    auto furthest = 0.0f;
+    for (int i = 0; i < second / 5; ++i)
+    {
+        const auto out = drive.tick ({ burstAt (i), -0.5f * burstAt (i + 50) });
+        const auto [left, right] = dry.tick (burstAt (i), -0.5f * burstAt (i + 50));
+        furthest = std::max ({ furthest, std::abs (out.left - left), std::abs (out.right - right) });
+    }
+    CHECK (furthest < 0.00001f);
+
+    // The burst peaks at 0.5. Quietly, 12 dB up is 4 times; loudly, 24 dB up meets the ceiling.
+    CHECK (std::abs (play (-12.0f, 1.0f).peak - 0.5f * 0.2512f) < 0.002f);
+    CHECK (std::abs (play (12.0f, 0.01f).peak - 0.005f * 3.981f) < 0.0005f);
+    const auto loud = play (24.0f, 2.0f);
+    CHECK (loud.sensible);
+    CHECK (loud.peak > 0.9f);
+    CHECK (loud.peak < 1.3f);   // the filter overshoots a little on an almost square wave
+}
+
+TEST_CASE ("Library: the drive's harmonics don't fold back as wrong notes", "[library]")
+{
+    // 7 kHz, 12 dB up. Its fifth harmonic, 35 kHz, would fold to 13 kHz.
+    const auto tone = [] (int i, float hz) { return 6.2831853f * static_cast<float> (i % 480) * hz / 48000.0f; };
+    rumination::Drive drive;
+    drive.set ({ 12.0f });
+    drive.prepare (rate);
+    std::array<float, 2> plain {}, ours {};
+    for (int i = 0; i < 9600; ++i)
+    {
+        const auto in = std::sin (tone (i, 7000.0f));
+        const auto out = drive.tick ({ in, in }).left;
+        if (i < 4800)
+            continue;
+        const auto folded = std::tanh (3.981f * in);
+        const std::array at { std::cos (tone (i, 13000.0f)), std::sin (tone (i, 13000.0f)) };
+        for (std::size_t k = 0; k < at.size(); ++k)
+        {
+            plain[k] += folded * at[k] / 2400.0f;
+            ours[k] += out * at[k] / 2400.0f;
+        }
+    }
+    CHECK (std::hypot (plain[0], plain[1]) > 0.05f);
+    CHECK (std::hypot (ours[0], ours[1]) < 0.001f);
 }
 
 TEST_CASE ("Library: a spectrum left alone gives the sound back, its size late", "[library]")
