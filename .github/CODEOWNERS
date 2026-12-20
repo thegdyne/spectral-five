@@ -1,7 +1,0 @@
-# Human-owned files (CLAUDE.md, Doc ownership): both of us review changes to them.
-/docs/SPEC.md @stevebriggs-tech @thegdyne
-/CLAUDE.md @stevebriggs-tech @thegdyne
-/AGENTS.md @stevebriggs-tech @thegdyne
-/CONTRIBUTING.md @stevebriggs-tech @thegdyne
-/.github/CODEOWNERS @stevebriggs-tech @thegdyne
-/.github/workflows/ @stevebriggs-tech @thegdyne

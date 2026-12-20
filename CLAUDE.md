@@ -40,7 +40,7 @@ Before changing anything, check the branch. Never edit on `main` or on a plugin 
 
 | File | Owner |
 |---|---|
-| `docs/SPEC.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `.github/CODEOWNERS`, `.github/workflows/` | Humans. Agents don't edit them; propose the change in the PR description instead |
+| `docs/SPEC.md`, `CLAUDE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `.github/workflows/` | Humans. Agents don't edit them; propose the change in the PR description instead |
 | `docs/ARCHITECTURE.md`, `docs/MIDI.md`, `docs/LINUX.md` | Agents. Describe the code and tools as they are; update them in the same PR as the change |
 | `docs/CONTROLS.md` | Generated: `scripts/run-in-container.sh ./build-linux/Tests "[.write-controls-doc]"` |
 
