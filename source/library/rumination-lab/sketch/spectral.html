@@ -874,7 +874,7 @@ function process(s, c, input, output, n) {
   What it is: Spectral Five (3-node spectral chain with input Drive and 2 THRU slots).
   Signal path, in order: Drive -> STFT -> Tilt/Weight -> Bin Gate -> Freeze/Blend -> THRU -> THRU -> ISTFT.
   How it is played, and the controls that matter most: Drive (CC 21), Slope, Pivot, Threshold, Freeze, Blend, Phase, Mix (CC 59), Delta audition.
-  What the plugin must do that this sketch can't (host tempo, longer recording, and so on): Host tempo sync, latency (N samples: latencySamples in the capsule). Spectrum.h and SpectralNodes.h are the C++ for this. Also oversampling round Drive.
+  What the plugin must do that this sketch can't (host tempo, longer recording, and so on): Host tempo sync, latency (N samples: latencySamples in the capsule). Drive.h (oversampled), Spectrum.h and SpectralNodes.h are the C++ for this.
   Drive is on the wet path only: Mix and Delta use the clean input.
   Locked and Jitter hold the true pitch: each peak's phase turn per hop is measured over the last few hops before the
   latch, and its neighbouring bins turn with it. This replaces the fixed bin-centre turn in the handover notes.

@@ -192,6 +192,8 @@ public:
 
     // The held loudness of each bin. Side 0 is left.
     std::span<const float> held (std::size_t side) const noexcept { return sides[side].held; }
+    // Where each held bin's phase has got to, in radians, for showing how Locked and Jitter move. Side 0 is left.
+    std::span<const float> phases (std::size_t side) const noexcept { return sides[side].phase; }
 
 private:
     using Complex = std::complex<float>;

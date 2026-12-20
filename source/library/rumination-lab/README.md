@@ -25,6 +25,7 @@ Header-only C++, namespace `rumination`. Each has `prepare (sampleRate)` and can
 | File | What it is |
 |---|---|
 | `Reverb.h` | Time Looper's Dattorro plate and its seven types (`../timelooper/`), at any sample rate |
+| `Drive.h` | Level into a soft ceiling, 4 times oversampled; untouched at 0 dB |
 | `Echo.h` | Stereo delay: ping-pong, tone, flutter, hold, tape-like time changes |
 | `Slip.h` | Pitch shifter with a harmony voice, forwards and backwards |
 | `Looper.h` | Record, overdub and four playback heads with position, size, pitch, level and pan |
@@ -51,7 +52,8 @@ const auto wet = spectrum.tick (in, [&] (Bins left, Bins right) {
 Mix the wet with a dry signal from an `engine::DryDelay` (`../../engine/DryDelay.h` from a capsule)
 prepared with the same size. Bigger sizes tell
 low and close notes apart; smaller ones are quicker and keep hits sharp (512 is 11 ms at 48 kHz, 2048 is
-43). Anything that distorts goes before the `Spectrum`, where it can add harmonics.
+43). Anything that distorts goes before the `Spectrum`, where it can add harmonics: `Drive.h` does
+that. Add its `latencySamples` to the `Spectrum`'s, for the host and for the dry signal.
 
 ## Panel (`page/`)
 
@@ -74,7 +76,7 @@ top is the guide. After changing `sound/`, run `sketch/build.sh` so the browser 
 
 `spectral.html` is the same for a spectral pedal: Spectral Five, with drive, tilt, bin gate, freeze and two
 empty slots for your own. `N` in its sound is the FFT size. Its sound is written out in the page, and the
-C++ for it is `Spectrum.h` and `SpectralNodes.h`.
+C++ for it is `Drive.h`, `Spectrum.h` and `SpectralNodes.h`.
 
 ## Pictures (`blender/`)
 
