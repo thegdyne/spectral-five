@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Instructions for coding agents. `AGENTS.md` is a symlink to this file, so Codex reads the same.
-How the people on this repo work together is in [CONTRIBUTING.md](CONTRIBUTING.md).
+How work is done on this repo is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Build, test, validate
 
