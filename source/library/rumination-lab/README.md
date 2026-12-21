@@ -24,7 +24,8 @@ Header-only C++, namespace `rumination`. Each has `prepare (sampleRate)` and can
 
 | File | What it is |
 |---|---|
-| `Reverb.h` | Time Looper's Dattorro plate and its seven types (`../timelooper/`), at any sample rate |
+| `Reverb.h` | The reverb: Pedal (Time Looper's plate as it was) and Rumination Lab's six spaces |
+| `Spaces.h` | Room, Chamber, Hall, Plate, Spring, Shimmer and Space, each voiced to measure like its space: Dattorro's tank with a decay set per band, the walls' early reflections, a dispersive two-spring tank (Välimäki, Parker and Abel), a dispersing steel sheet for the plate, a blooming cloud and an octave shimmer. Its targets are in the file; `tests/Library.cpp` measures them |
 | `Drive.h` | Level into a soft ceiling, 4 times oversampled; untouched at 0 dB |
 | `Echo.h` | Stereo delay: ping-pong, tone, flutter, hold, tape-like time changes |
 | `Slip.h` | Pitch shifter with a harmony voice, forwards and backwards |
@@ -33,32 +34,43 @@ Header-only C++, namespace `rumination`. Each has `prepare (sampleRate)` and can
 | `Spectrum.h` | Sound to frequency bins and back (an FFT), any size: the base for a spectral pedal |
 | `SpectralNodes.h` | What to do to the bins: tilt, gate and freeze, each on its own |
 | `Capacitors.h` | Charge up as heads go round, then burst: fold, ring, throw the head and kick the Lorenz |
+| `Freeze.h` | Always recording the last few seconds, mono or stereo; frozen, loops a part with Position, Size and Pitch. Moves slide and never bend the pitch. `prepare (rate, seconds, channels)`. Position from the oldest or the newest (`fromNewest`), a close-up around the loop (`zoom`), hits (`snap`, `takeHit`) and `restart` |
+| `Sloths.h` | Three slow chaotic double scrolls, each seen from three sides, seeded so two copies differ |
+| `Breakup.h` | A PT2399 pushed too far: clean up to 1200 ms of delay, then a 1-bit coder whose clock falls away |
+| `Onset.h` | Hears hits (a drum, a plucked note, a syllable): a fast envelope jumping clear above a slow one |
+| `Rossler.h` | A smooth chaotic modulation source: one loop, no jumps between wings |
+| `Modulation.h` | The standard modulation: one source (Lorenz by default) as a plane, each modulated control at its own phase of it, through its attenuverter, in its own travel. `Targets<N>` does a capsule's list |
+| `Input.h` | The standard input stage: level in dB and Mute, smoothed, bad samples cleaned out, peaks for the meter |
+| `Glide.h` | Shared small things: `Glide`, `turnBack` (modulation past an end turns back), `glideOver`, `isSane`, `tickSamples` |
 
-### A spectral pedal
+### Standard on every pedal
 
-One `Spectrum`, and the nodes you want in the function it calls with the bins:
+**Modulation.** Every knob and fader has an attenuverter, -1 to 1, except Input, Mix and Output and the
+modulation's own speed. One source moves them all: seen as a pair of signals (a, b), control k of n takes
+a cos θ + b sin θ with θ k/n of a turn, so four controls are in quadrature and more spread evenly round.
+Its attenuverter scales that across the control's own 0 to 1 travel, and past an end it turns back.
+`Modulation.h`'s `Targets` does this for a capsule from a list of `Target { &knob, &knobMod }`, every
+`tickSamples` (32), counted from the start so the host's buffer size doesn't change the sound; `live()`
+sends its normalised values as "moved", and the page calls `Lab.showMoved (c, live.moved)`. `Lorenz` is
+the default source; `planeOf` takes `Rossler` and `Sloths` too (the sketch's `lab.modulation("rossler")`), and
+any new source only needs a `planeOf`.
 
-```cpp
-static constexpr int size = 512, latencySamples = size;   // the host is told, and bypass is as late
+**Input.** `input_level` (-24 to 12 dB) and `input_mute`, through `Input.h` before anything else. Bypass
+takes the sound as it came. The page has `Lab.input (c)` in its header.
 
-const auto wet = spectrum.tick (in, [&] (Bins left, Bins right) {
-    tilt.apply (left, right);
-    gate.apply (left, right);
-    // your own: change left[k] and right[k]
-    freeze.apply (left, right);
-});
-```
-
-Mix the wet with a dry signal from an `engine::DryDelay` (`../../engine/DryDelay.h` from a capsule)
-prepared with the same size. Bigger sizes tell
-low and close notes apart; smaller ones are quicker and keep hits sharp (512 is 11 ms at 48 kHz, 2048 is
-43). Anything that distorts goes before the `Spectrum`, where it can add harmonics: `Drive.h` does
-that. Add its `latencySamples` to the `Spectrum`'s, for the host and for the dry signal.
+**Resets.** Each section with knobs has a Reset and a Reset Mod (`params/Resets.h`, `Lab.resets`).
 
 ## Panel (`page/`)
 
 `lab.js` makes the controls, `lab.css` draws the rest, `parts/` has the rendered pictures.
-Open `parts.html` in a browser to see every part working; its script is the example to copy.
+Open `parts.html` in a browser to see every part working, on the sketches' walnut (`sketch/sketch.css`); its
+script is the example to copy.
+
+`Lab.withMods (list)` adds an attenuverter (`<id>_mod`) for every knob and fader in a control list, and
+`Lab.knob` and `Lab.fader` then draw it beside the control, with its phase as the tag. `Lab.input (c)` is
+the input strip. `Lab.resets` puts a section's Reset and Reset Mod buttons in its label.
+`Lab.moved` and `Lab.movedFader` put an attenuverter beside a knob or fader, and a dot and line to
+where modulation took it. `Lab.waveBox` draws a recorded buffer and its loop box on a canvas.
 
 A pedal's `ui/index.html` loads them as `../../../library/rumination-lab/page/...`, which works
 opened from disk and in the plugin. The build embeds the library only for pages that load it.
@@ -81,7 +93,8 @@ C++ for it is `Drive.h`, `Spectrum.h` and `SpectralNodes.h`.
 ## Pictures (`blender/`)
 
 `theme.json` has the colours and `parts.json` the shared parts. A pedal only renders its own
-panel, from the boxes in its `panel.json`. `build_library.py` says how at the top.
+panel, from the boxes in its `panel.json`. `build_library.py` says how at the top. Its `--wood` renders the
+board, cheeks, well and corner screws that sketches are drawn on, from the faceplates' own walnut.
 
 `nameplate.py` burns a pedal's name into a wooden plaque, with its look in `nameplate.json`. The page
 has `<div class="nameplate picture"><img src="./assets/nameplate.png" alt="Canon"></div>`, and
@@ -93,7 +106,8 @@ has `<div class="nameplate picture"><img src="./assets/nameplate.png" alt="Canon
 Start from its sketch: the control list and the panel carry over, and its new sound code is ported.
 
 1. `source/capsules/<name>/`: `Parameters.h`, `midi-map.json` and `Capsule.h`, which includes the
-   sound blocks it wants and says how they are joined.
+   sound blocks it wants and says how they are joined. Every section with knobs has a Reset, and one
+   with attenuverters a Reset Mod: `params/Resets.h` in the capsule, `Lab.resets` on the page.
 2. `panel.json`, then render it.
 3. `ui/index.html`: place the parts over the boxes, and `plugin.link(id, state, el)` each one.
    Then render its nameplate.

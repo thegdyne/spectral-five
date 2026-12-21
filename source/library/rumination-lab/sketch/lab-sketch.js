@@ -19,7 +19,7 @@ Lab.sketch = (() => {
     const at = i => {
       if (memory !== wasm.memory.buffer) {
         memory = wasm.memory.buffer;
-        view = [0, 1, 2, 3, 4, 5].map(k => new Float32Array(memory, wasm.buffers(k), k === 5 ? 320 : 128));
+        view = [0, 1, 2, 3, 4, 5].map(k => new Float32Array(memory, wasm.buffers(k), k === 5 ? 512 : 128));
       }
       return view[i];
     };
@@ -57,7 +57,7 @@ Lab.sketch = (() => {
 
     const lab = {
       show: (name, value) => { shown[name] = value; },
-      reverb: () => new Block("reverb", { size: 1, decay: 1, preDelayMs: 25.6, brightness: 0.7, shimmer: 0.4, type: 3, freeze: false }),
+      reverb: () => new Block("reverb", { size: 1, decay: 1, preDelayMs: -1, brightness: 0.5, shimmer: 0.4, type: 3, freeze: false }),
       echo: () => new Block("echo", { seconds: 0.34, feedback: 0.5, pingPong: 0.5, tone: 0.8, flutter: 0.1, hold: false }),
       slip: () => new Block("slip", { seconds: 0.08, feedback: 0.3, semitones: 0, tone: 0.8, harmony: 0.6, direction: 0, interval: 4, hold: false }),
       lorenz() {
@@ -113,16 +113,92 @@ Lab.sketch = (() => {
             return result;
           }
         };
+      },
+      // Always recording the last `seconds`; frozen, it loops a part of them. moves are modulation, added on.
+      // snap starts the loop on the nearest hit, sensitivity (0 to 1) is to hits, restart sends the playhead back to
+      // the loop's start; result.hit says a hit was heard in this block. fromNewest measures Position from the newest
+      // sound. result.zoom is a close-up around the loop, from result.zoomFrom to result.zoomTo of the buffer.
+      freeze({ seconds = 4, stereo = false } = {}) {
+        const self = wasm.freeze_new(sampleRate, seconds, stereo ? 2 : 1), out = pair();
+        const result = { left: out.left, right: out.right, on: false, position: 0, length: seconds, semitones: 0, begin: 0, size: 1, head: 0, hit: false, wave: new Float32Array(200), zoom: new Float32Array(200), zoomFrom: 0, zoomTo: 1 };
+        return {
+          run(input, { on = false, position = 0, length = seconds, semitones = 0, snap = false, sensitivity = 0.5, restart = false, fromNewest = false } = {}, { position: movePosition = 0, octaves = 0, semitones: moveSemitones = 0 } = {}) {
+            const v = at(5);
+            [on, position, length, semitones, movePosition, octaves, moveSemitones, snap, sensitivity, restart, fromNewest].forEach((x, i) => { v[i] = number(x); });
+            wasm.freeze_set(self);
+            at(0).set(input.left); at(1).set(input.right);
+            wasm.freeze_run(self, 128);
+            out.left.set(at(2)); out.right.set(at(3));
+            wasm.freeze_read(self);
+            const r = at(5);
+            result.on = r[0] >= 0.5;
+            [result.position, result.length, result.semitones, result.begin, result.size, result.head] = [r[1], r[2], r[3], r[4], r[5], r[6]];
+            result.hit = r[7] >= 0.5;
+            [result.zoomFrom, result.zoomTo] = [r[208], r[209]];
+            result.zoom.set(r.subarray(210, 410));
+            result.wave.set(r.subarray(8, 208));
+            return result;
+          }
+        };
+      },
+      // Three slow chaotic double scrolls, each seen from three sides: x, y and z, -1 to 1.
+      sloths(seed = 1) {
+        const self = wasm.sloths_new(seed), out = { x: [0, 0, 0], y: [0, 0, 0], z: [0, 0, 0] };
+        out.run = (speed = 1.5) => {
+          wasm.sloths_run(self, 128, sampleRate, speed);
+          const v = at(5);
+          for (let k = 0; k < 3; k++) [out.x[k], out.y[k], out.z[k]] = [v[k], v[3 + k], v[6 + k]];
+          return out;
+        };
+        out.kick = () => wasm.sloths_kick(self);
+        return out;
+      },
+      breakup: () => new Block("breakup", { ms: 500 }),
+      // The standard modulation: every control with an attenuverter (Lab.withMods), moved by one Lorenz,
+      // each a different phase of it. const m = s.mod.run(c, speed 0.001-4, on); then m.value.time is where
+      // Time has gone, in its own units, for every modulated control. The page shows it by itself.
+      // modulation("rossler") moves them with a Rossler instead: one smooth loop, speed roughly turns a second;
+      // m.x and m.y are where it is, -1 to 1.
+      modulation(source = "lorenz") {
+        const list = modded, n = list.length, rossler = source === "rossler";
+        const self = rossler ? wasm.rossler_new() : wasm.lorenz_new();
+        if (!rossler) for (let i = 0; i < 4000; i++) wasm.lorenz_run(self, 128, sampleRate, 4, 28);
+        const travel = (m, v) => { const p = Math.min(1, Math.max(0, (v - m.min) / (m.max - m.min))); return m.skew === 1 ? p : Math.pow(p, m.skew); };
+        const back = (m, t) => m.min + (m.skew === 1 ? t : Math.pow(t, 1 / m.skew)) * (m.max - m.min);
+        const out = { value: {}, q: [0, 0, 0, 0], x: 0, y: 0, z: 0, moved: new Array(n).fill(0) };
+        out.run = (c, speed = 0.5, on = true) => {
+          if (rossler) wasm.rossler_run(self, 128, sampleRate, speed);
+          else wasm.lorenz_run(self, 128, sampleRate, speed, 28);
+          const v = at(5);
+          if (rossler) [out.x, out.y] = [v[0], v[1]];
+          else {
+            for (let i = 0; i < 4; i++) out.q[i] = v[i];
+            [out.x, out.z] = [v[4], v[6]];
+          }
+          list.forEach((m, k) => {
+            const amount = Math.max(-1, Math.min(1, number(c[m.id + "_mod"])));
+            v[k] = travel(m, number(c[m.id]));
+            v[n + k] = Math.abs(amount) < 0.005 ? 0 : amount;
+          });
+          (rossler ? wasm.modulate_rossler : wasm.modulate)(self, n, on ? 1 : 0);
+          list.forEach((m, k) => { out.moved[k] = v[k]; out.value[m.id] = back(m, v[k]); });
+          shown.moved = out.moved.slice();
+          return out;
+        };
+        return out;
       }
     };
 
-    let shown = {};
+    let shown = {}, modded = [];
     const silence = new Float32Array(128);
     registerProcessor("sketch", class extends AudioWorkletProcessor {
-      constructor({ processorOptions: { values, blocks } }) {
+      constructor({ processorOptions: { values, blocks, mods = [] } }) {
         super();
         load(blocks);
         this.c = values;
+        modded = mods;
+        // The standard input stage, when the sketch has Input and Mute: what process() hears.
+        if ("input_level" in values) this.inputStage = new Block("input", { db: 0, muted: false });
         this.output = pair();
         this.sinceShown = 0;
         this.peak = { in: [0, 0], out: [0, 0] };
@@ -136,7 +212,9 @@ Lab.sketch = (() => {
         }
       }
       process([source], [speaker]) {
-        const input = { left: source[0] ?? silence, right: source[1] ?? source[0] ?? silence }, output = this.output;
+        let input = { left: source[0] ?? silence, right: source[1] ?? source[0] ?? silence };
+        const output = this.output;
+        if (this.inputStage) input = this.inputStage.set({ db: number(this.c.input_level), muted: number(this.c.input_mute) >= 0.5 }).run(input);
         output.left.fill(0); output.right.fill(0);
         if (!this.broken) this.attempt(() => process(this.state, this.c, input, output, 128));
         for (const [side, ch] of [["left", 0], ["right", 1]]) {
@@ -177,6 +255,87 @@ Lab.sketch = (() => {
         left[start + i] += v * (1 - wide); right[start + i] += v * (1 + wide);
       }
     });
+    return buffer;
+  }
+
+  // A test sound for anything that catches or follows the beat: two bars of a slow, heavy trip-hop beat at 90 BPM,
+  // made here. A deep kick with a round body, a snare with a short room, 808-style metal hats, MPC swing (58%) on the
+  // 16ths and ghost notes, all through a little warm saturation. Every beat lands exactly on the grid; it loops seamlessly.
+  function drums(context) {
+    const rate = context.sampleRate, bpm = 90, sixteenth = 60 / bpm / 4, length = Math.round(rate * sixteenth * 32);
+    const buffer = context.createBuffer(2, length, rate), left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+    let seed = 90901;
+    const noise = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2147483648 - 1; };
+    // RBJ biquads: "low", "high" or "band", run one sample at a time.
+    const biquad = (type, hz, q) => {
+      const w = 2 * Math.PI * hz / rate, cos = Math.cos(w), alpha = Math.sin(w) / (2 * q);
+      const b = type === "low" ? [(1 - cos) / 2, 1 - cos, (1 - cos) / 2] : type === "high" ? [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2] : [alpha, 0, -alpha];
+      const a0 = 1 + alpha, a1 = -2 * cos / a0, a2 = (1 - alpha) / a0, b0 = b[0] / a0, b1 = b[1] / a0, b2 = b[2] / a0;
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      return x => { const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; return y; };
+    };
+    const kick = new Float32Array(length), snare = new Float32Array(length), hats = new Float32Array(length);
+    const add = (into, start, seconds, voice) => {
+      for (let i = 0; i < seconds * rate; i++) into[(start + i) % length] += voice(i / rate);
+    };
+
+    // Each hit: [16th, kind, loudness]. K kick, S snare, G ghost snare, H closed hat, O open hat.
+    const hits = [
+      [0, "K", 1], [3, "K", 0.55], [4, "S", 1], [7, "G", 0.3], [10, "K", 0.85], [12, "S", 1], [14, "G", 0.25], [15, "K", 0.5],
+      [16, "K", 1], [20, "S", 1], [22, "K", 0.7], [23, "G", 0.3], [25, "G", 0.25], [26, "K", 0.9], [28, "S", 1], [31, "G", 0.35]];
+    for (let k = 0; k < 32; k++) {
+      if (k === 30) hits.push([k, "O", 0.6]);
+      else if (k % 2 === 0) hits.push([k, "H", k % 4 === 0 ? 0.7 : 0.5]);
+      else if (k % 4 === 3 && k !== 31) hits.push([k, "H", 0.28]);
+    }
+
+    for (const [step, kind, loud] of hits) {
+      // MPC swing: every second 16th a little late. Beats and 8ths stay exactly on the grid.
+      const start = Math.round((step + (step % 2 ? 0.16 : 0)) * sixteenth * rate), vary = 1 + 0.06 * noise();
+      if (kind === "K") {
+        let phase = 0;
+        const click = biquad("low", 3500, 0.7);
+        add(kick, start, 0.7, t => {
+          phase += 2 * Math.PI * (52 + 95 * Math.exp(-t * 32) + 40 * Math.exp(-t * 180)) / rate;
+          const body = Math.sin(phase) * (0.7 * Math.exp(-t * 7.5) + 0.3 * Math.exp(-t * 16));
+          return loud * vary * (Math.tanh(1.8 * body) / Math.tanh(1.8) + (t < 0.004 ? 0.35 * click(noise()) * (1 - t / 0.004) : 0));
+        });
+      } else if (kind === "S" || kind === "G") {
+        let p1 = 0, p2 = 0;
+        const crack = biquad("band", 1900, 0.6), low = biquad("high", 350, 0.7), top = biquad("low", 9000, 0.7), ghost = kind === "G";
+        add(snare, start, ghost ? 0.18 : 0.45, t => {
+          p1 += 2 * Math.PI * 186 / rate;
+          p2 += 2 * Math.PI * 331 / rate;
+          const tone = (0.55 * Math.sin(p1) + 0.3 * Math.sin(p2)) * Math.exp(-t * 26);
+          const rattle = top(low(crack(noise()))) * 2.2 * Math.exp(-t * (ghost ? 30 : 13));
+          return loud * vary * (tone + rattle) * Math.min(1, t * 3000);
+        });
+      } else {
+        // 808-style metal: six square waves an odd distance apart, only the top of them, and a little air.
+        const freqs = [205.3, 304.4, 369.6, 522.7, 540, 800].map(f => f * 1.38), phases = freqs.map(() => 0);
+        const hp1 = biquad("high", 7200, 0.7), hp2 = biquad("high", 7200, 0.7), band = biquad("band", 10500, 1.1), air = biquad("high", 9000, 0.7);
+        const open = kind === "O";
+        add(hats, start, open ? 0.45 : 0.09, t => {
+          let metal = 0;
+          for (let j = 0; j < 6; j++) { phases[j] += freqs[j] / rate; metal += (phases[j] % 1) < 0.5 ? 1 : -1; }
+          const shaped = band(hp2(hp1(metal / 6))) + 0.35 * air(noise());
+          return loud * vary * 0.9 * shaped * Math.exp(-t * (open ? 7 : 55)) * Math.min(1, t * 4000);
+        });
+      }
+    }
+
+    // A short room on the snare: a few early reflections, darker as they go, spread left and right.
+    const roomL = [[0.011, 0.32], [0.023, 0.22], [0.037, 0.15], [0.052, 0.1]], roomR = [[0.014, 0.3], [0.019, 0.24], [0.043, 0.14], [0.058, 0.09]];
+    const dark = [biquad("low", 4500, 0.7), biquad("low", 4500, 0.7)];
+    for (let i = 0; i < length; i++) {
+      const tap = (taps, side) => dark[side](taps.reduce((sum, [s, g]) => sum + g * snare[(i - Math.round(s * rate) + length) % length], 0));
+      const k = kick[i], s = snare[i], h = hats[i];
+      const l = 0.95 * k + 0.8 * s + tap(roomL, 0) + 0.55 * h * 0.8;
+      const r = 0.95 * k + 0.8 * s + tap(roomR, 1) + 0.55 * h * 1.2;
+      // Warm glue: a touch of saturation over the whole kit.
+      left[i] = Math.tanh(1.3 * l) * 0.72;
+      right[i] = Math.tanh(1.3 * r) * 0.72;
+    }
     return buffer;
   }
 
@@ -239,7 +398,7 @@ Lab.sketch = (() => {
 
   // Starts the sketch: a bar along the top with the sound source and MIDI, and the sound itself.
   // show(shown, peak), 30 times a second, gets what lab.show sent and the in and out peaks.
-  // { test: "voice" } swaps the test riff for a made-up voice.
+  // { test: "voice" } swaps the test riff for a made-up voice, { test: "drums" } for a breakbeat.
   return (controls, show = () => {}, { test = "riff" } = {}) => {
     const bar = document.createElement("div");
     bar.className = "sketch-bar";
@@ -258,9 +417,15 @@ Lab.sketch = (() => {
       await context.audioWorklet.addModule("data:text/javascript;charset=utf-8," + encodeURIComponent(code));
       const values = Object.fromEntries(Object.entries(controls).map(([id, c]) => [id, c.getScaledValue()]));
       const blocks = Uint8Array.from(atob(window.RUMINATION_SOUND), ch => ch.charCodeAt(0));
-      node = new AudioWorkletNode(context, "sketch", { outputChannelCount: [2], processorOptions: { values, blocks } });
+      const mods = Object.keys(controls).filter(id => controls[id].mod).map(id => ({ id, ...controls[id].range }));
+      node = new AudioWorkletNode(context, "sketch", { outputChannelCount: [2], processorOptions: { values, blocks, mods } });
       node.onprocessorerror = () => say("error", "The sound code stopped. The browser's console says why.");
-      node.port.onmessage = ({ data }) => { if (data.error) say("error", data.error); else show(data.shown, data.peak); };
+      node.port.onmessage = ({ data }) => {
+        if (data.error) return say("error", data.error);
+        if (data.shown.moved) Lab.showMoved(controls, data.shown.moved);
+        controls.input_level?.showPeak?.(data.peak.in);
+        show(data.shown, data.peak);
+      };
       for (const [id, c] of Object.entries(controls)) c.valueChangedEvent.addListener(() => node.port.postMessage([id, c.getScaledValue()]));
       node.connect(context.destination);
       await context.resume();
@@ -284,7 +449,7 @@ Lab.sketch = (() => {
       try { say("error", ""); await start(); await what(); lit(which); } catch (error) { say("error", `${error.name}: ${error.message}`); }
     };
     const on = (which, what) => { bar.querySelector(`[data-do="${which}"]`).onclick = what; };
-    on("riff", run("riff", () => play((test === "voice" ? babble : riff)(context))));
+    on("riff", run("riff", () => play(({ voice: babble, drums }[test] ?? riff)(context))));
     on("file", () => file.click());
     file.onchange = run("file", async () => { if (file.files[0]) play(await context.decodeAudioData(await file.files[0].arrayBuffer())); file.value = ""; });
     on("mic", run("mic", async () => {

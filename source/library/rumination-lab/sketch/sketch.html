@@ -19,7 +19,9 @@
   Rules for whoever edits it, people or AI:
   - Keep it one file with these sections, in order: PANEL, CONTROLS, WIRING, SOUND, NOTES.
   - Every control is one line in CONTROLS. Its id never changes once used. Give each a range, a default and a cc.
-    ids are lower_case_with_underscores. The defaults should sound good as soon as the page is opened.
+    ids are lower_case_with_underscores. The defaults should sound good as soon as the page is opened: the effect
+    is heard at once, and the amounts that shape it (feedback, ping-pong, attenuverters) start at 0, so each one
+    is brought in to taste and its difference is felt.
   - Take each cc from CONTROLLER below, and use each one once.
   - A choice has 2 to 11 labels. Names are short: they have to fit under a knob.
   - The panel can be any size: set its width on the panel element. Group controls by what they do, in plates and
@@ -28,7 +30,21 @@
   - All the sound is in SOUND. It can't see the page: it reads controls from c, and shows things with lab.show().
   - Use the ready-made blocks for reverb, delay, pitch and looping. Write new code only for what is new.
   - Don't edit, copy in or replace the library files loaded from the web below. Load nothing else from the web.
-  - The page's bar already has a test sound, an audio file, the microphone and MIDI. Don't add your own.
+  - The page's bar already has a test sound, an audio file, the microphone and MIDI. Don't add your own. For a pedal
+    that catches or follows the beat, Lab.sketch(c, show, { test: "drums" }) makes the test sound a breakbeat.
+  STANDARD ON EVERY PEDAL. Keep these, whatever the pedal is:
+  - Modulation. The control list is wrapped in Lab.withMods(...), which gives every knob and fader an attenuverter
+    (<id>_mod, no cc), except Input, Mix and Output and any ids in its except. Lab.knob and Lab.fader draw it
+    beside the control with its phase tag, and a dot and line where the modulation has taken it. In SOUND, make
+    lab.modulation() in setup() and read every modulated control from its run(): v.time, not c.time. One Lorenz
+    moves them all, each at a different phase of it (k/n of a turn: four controls are 0, 90, 180, 270 degrees).
+    Its speed is a control the modulation doesn't move (Drift here, in except).
+  - Input stage. input_level (-24 to 12 dB) and input_mute (a toggle) in the controls, and Lab.input(c) in the
+    header. What reaches process() has already been through them, and the strip's meter fills by itself.
+  - Reset buttons. Every section with knobs has a Reset, and a Reset Mod for its attenuverters (Lab.resets). Give
+    them buttons from the second group, 101 up, in panel order.
+  - Mix. A pedal that adds a wet sound has a Mix on the big fader (59): equal power, the bottom only the dry sound,
+    the top only the wet. The wet never has the dry in it, so Mix at the top with the effects down is silent.
   - The sketch has no host, so no host tempo. If the pedal should follow it, add a Tempo control and say so in NOTES.
 
   CONTROLLER. The sketch is played from a MIDI controller that is already set up, and never changes, so a
@@ -55,20 +71,37 @@
     skew (0.3 gives the low end more travel), labels: [...] for a choice, kind: "toggle" or "trigger" for a button.
 
   WIRING parts (each gives { el }):
-    Lab.knob(c.x, { colour })   Lab.fader(c.x)   Lab.amount(c.x, { tag: "Q1", tagClass: "q1" })  a small knob, -1 to 1
+    Lab.knob(c.x, { colour })   Lab.fader(c.x)   with an attenuverter beside them when c.x has one (withMods)
+    Lab.input(c)  the input strip: Input, Mute and its meter, on the header's left
+    Lab.output()  the output meter, labelled OUTPUT, on the header's right; .hit(peak.out)
+    Lab.amount(c.x, { tag: "Q1", tagClass: "q1" })  a small knob, -1 to 1, on its own
+    Lab.resets(c, [{ id, knobs: [ids] }, { id, knobs: [ids], toZero: true }])  a section's Reset buttons, put in its section-label.
+    Every section with knobs has a Reset (its knobs back to def); one with attenuverters also a Reset Mod (them to 0).
+    Each is a control with kind: "trigger", named "Reset" or "Reset Mod". Switches and choices are left alone.
     Lab.button(c.x)  toggle, trigger, or step through labels    Lab.choice(c.x)  a button for each label
     Lab.crossfader(element, c.x)    Lab.capacitor({ name, colour }) with show(charge, burst)
     Lab.lorenz(canvas) returns draw(x, z, stir)    Lab.reading(name, colour) with show(-1 to 1)
     Lab.meter(element, 2) returns hit([left, right])
     A knob or fader also has ghost(0 to 1), which shows where modulation has moved it.
+    Lab.moved(c.x, c.y, { tag, tagClass, live }), Lab.movedFader(...)  what Lab.knob and Lab.fader use for an
+                  attenuverter; only for one that isn't from withMods.
+    Lab.waveBox(ctx, { x, y, w, h }, { wave, begin, size, head, on })  a buffer's peaks on a canvas, with the loop box
 
   SOUND blocks, made once in setup(lab, rate). Each run() takes and gives { left, right }, n samples long:
-    lab.reverb()  set({ size 0.5-2, decay 0.5-2, preDelayMs, brightness 0-1, shimmer 0-1, freeze,
-                  type 0 Pedal 1 Room 2 Chamber 3 Hall 4 Plate 5 Spring 6 Shimmer })
-    lab.echo()    set({ seconds 0.002-3, feedback 0-0.95, pingPong 0-1, tone 0-1, flutter 0-1, hold })
+    lab.reverb()  set({ size 0.5-2, decay 0.5-2, preDelayMs (-1 the type's own), brightness 0-1 (0.5 the type's own),
+                  shimmer 0-1, freeze, type 1 Room 2 Chamber 3 Hall 4 Plate 5 Spring 6 Shimmer 7 Space; 0 Pedal is
+                  Time Looper's old reverb, kept for what already uses it: a new pedal's buttons start at Room })
+                  Each type is voiced to measure like its space: Room 0.5 s, Chamber 1.6 s, Hall 2.1 s with longer lows,
+                  Plate 2.4 s instant and metallic, highs first, Spring a dripping, jangling tank, Shimmer a long tail whose
+                  octaves climb over the note (shimmer 0-1: how fast), Space a wide wash that swells in through long echoes and hangs for 18 s. Brightness 0 is muffled, 1 fully open with 12 dB of air.
+    lab.echo()    set({ seconds 0.002-3, feedback 0-1.1, pingPong 0-1, tone 0-1, flutter 0-1, hold })
+                  feedback 1 repeats for ever; past 1 it builds up and its soft clip holds it there, a delay's top.
     lab.slip()    set({ seconds 0.003-0.5, feedback 0-0.95, semitones, tone 0-1, harmony 0-1, hold,
                   direction 0 forward 1 both 2 reverse, interval 0 Oct Dn 1 Min 3rd 2 Maj 3rd 3 4th 4 5th 5 Oct Up 6 Detune })
                   Use them as: const wet = s.echo.set({ seconds: 0.3 }).run(input);
+    lab.modulation()  const m = s.mod.run(c, speed 0.001-4, on = true); m.value.<id> is each modulated control where
+                  the modulation has taken it, in its own units. m.q[0] to m.q[3] and m.x, m.z are its Lorenz, to draw.
+                  lab.modulation("rossler") moves them with a Rossler instead: one smooth loop, no jumps; m.x, m.y draw it.
     lab.lorenz()  const l = s.lorenz.run(speed 0.001-4, stir = 0); then l.q[0] to l.q[3] are -1 to 1, and l.x, l.z draw it
     lab.looper()  const loop = s.looper.run(input, { record, clear, heads: [four of { position, size -1 to 1 (minus is
                   backwards), semitones, level 0-1, loop, trigger, pan -1 to 1 }] }, capacitors);
@@ -77,45 +110,63 @@
     lab.capacitors()  const caps = s.caps.run(s.lorenz, { fire: [four], reset, mix }); pass s.caps to looper.run.
                   Gives charge[4], burst[4], stir (for lorenz.run), thrown[4] of { position, size, semitones, pan } to add to the heads
 
+    lab.freeze({ seconds: 4, stereo: false })  always recording the last seconds; frozen, loops a part of them.
+                  const f = s.freeze.run(input, { on, position 0-1 (0 oldest), length seconds, semitones, snap (start on
+                  the nearest hit), sensitivity 0-1 (to hits), restart (playhead back to the start), fromNewest (Position 0 is the
+                  newest sound, reaching back only as far as the loop can go) },
+                  { position, octaves, semitones } of modulation, added on). Gives left, right (the loop only, silent
+                  when not frozen), on, where modulation took position, length and semitones, and begin, size, head
+                  and wave (200 peaks) for Lab.waveBox, hit (a hit was heard this block), and zoom (200 peaks) from zoomFrom to zoomTo of the
+                  buffer: a close-up around the loop, for a second Lab.waveBox. Moving it never bends the pitch;
+                  joins are 20 ms.
+    lab.sloths(seed)  three slow chaotic double scrolls: const m = s.sloths.run(speed 0.1-5); m.x[k], m.y[k], m.z[k]
+                  are -1 to 1 for k 0 to 2; s.sloths.kick() throws them to the other side. For modulating many
+                  controls, give each kind of control all three in a different order and from a different side.
+    lab.breakup() set({ ms }) what a PT2399 does to a delay ms long: clean up to 1200 ms, then rougher and noisier.
+
   In process(), n is always 128. Keep anything that lasts between calls in the object setup() returns.
   Don't make arrays or objects per sample. Each block's output is reused, so copy it if you need it later.
 -->
 <head>
 <meta charset="UTF-8">
 <title>Sketch</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@848b6790f9949abe9f41f98a7b7dbbf854033b8c/source/library/rumination-lab/page/lab.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@848b6790f9949abe9f41f98a7b7dbbf854033b8c/source/library/rumination-lab/sketch/sketch.css">
-<script src="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@848b6790f9949abe9f41f98a7b7dbbf854033b8c/source/library/rumination-lab/page/parts/strips.js"></script>
-<script src="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@848b6790f9949abe9f41f98a7b7dbbf854033b8c/source/library/rumination-lab/page/lab.js"></script>
-<script src="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@848b6790f9949abe9f41f98a7b7dbbf854033b8c/source/library/rumination-lab/sketch/sound.js"></script>
-<script src="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@848b6790f9949abe9f41f98a7b7dbbf854033b8c/source/library/rumination-lab/sketch/lab-sketch.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@b437c672989e91b3f282ce5cef7107ec01d3bf13/source/library/rumination-lab/page/lab.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@b437c672989e91b3f282ce5cef7107ec01d3bf13/source/library/rumination-lab/sketch/sketch.css">
+<script src="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@b437c672989e91b3f282ce5cef7107ec01d3bf13/source/library/rumination-lab/page/parts/strips.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@b437c672989e91b3f282ce5cef7107ec01d3bf13/source/library/rumination-lab/page/lab.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@b437c672989e91b3f282ce5cef7107ec01d3bf13/source/library/rumination-lab/sketch/sound.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/thegdyne/open-starter@b437c672989e91b3f282ce5cef7107ec01d3bf13/source/library/rumination-lab/sketch/lab-sketch.js"></script>
 </head>
 <body>
 
 <!-- ===== PANEL ===== -->
 <div class="panel" id="panel" style="width: 1000px;">
   <div class="panel-header">
-    <div class="subbrand">Rumination Lab</div>
+    <div id="input"></div>
     <div class="nameplate">Sketch</div>
-    <div><div id="meter" style="width:110px;"></div></div>
+    <div style="gap:28px;"><div class="subbrand">Rumination Lab</div><div id="output"></div></div>
   </div>
 
   <div class="panel-row">
     <div class="display" style="height: 170px; flex: 0 0 290px;"><canvas id="scope" width="552" height="312"></canvas></div>
     <div class="plate">
-      <div class="section-label"><span>Drive and drift</span></div>
+      <div class="section-label" id="driveLabel"><span>Drive and drift</span></div>
       <div class="controls" id="driveRow"></div>
+    </div>
+    <div class="plate" style="flex: 0 0 180px;">
+      <div class="section-label" id="mixLabel"><span>Mix</span></div>
+      <div class="controls faders" id="mixRow" style="height: 170px;"></div>
     </div>
   </div>
 
   <div class="panel-row">
     <div class="plate">
-      <div class="section-label"><span>Delay</span></div>
+      <div class="section-label" id="delayLabel"><span>Delay</span></div>
       <div class="controls faders" id="delayRow"></div>
       <div class="controls" id="delayButtons"></div>
     </div>
     <div class="well">
-      <div class="section-label"><span>Reverb</span></div>
+      <div class="section-label" id="reverbLabel"><span>Reverb</span></div>
       <div class="controls" id="reverbRow" style="flex:1;"></div>
       <div id="reverbType"></div>
     </div>
@@ -124,21 +175,30 @@
 
 <!-- ===== CONTROLS ===== -->
 <script>
-const c = Lab.controls([
+const c = Lab.controls(Lab.withMods([
+  { id: "input_level", name: "Input",   min: -24,   max: 12,   def: 0,    unit: "dB", cc: 26 },
+  { id: "input_mute",  name: "Mute",    kind: "toggle", cc: 84 },
   { id: "drive",     name: "Drive",     min: 0,     max: 1,    def: 0.25, unit: "%", cc: 21 },
   { id: "speed",     name: "Drift",     min: 0.001, max: 4,    def: 0.5,  unit: "x", cc: 22, skew: 0.25 },
   { id: "time",      name: "Time",      min: 20,    max: 1500, def: 375,  unit: "ms", cc: 51 },
-  { id: "feedback",  name: "Feedback",  min: 0,     max: 0.95, def: 0.5,  unit: "%", cc: 52 },
-  { id: "pingpong",  name: "Ping-Pong", min: 0,     max: 1,    def: 0.8,  unit: "%", cc: 53 },
-  { id: "echo",      name: "Level",     min: 0,     max: 1,    def: 0.5,  unit: "%", cc: 54 },
-  { id: "time_mod",  name: "Time Mod",  min: -1,    max: 1,    def: 0,    unit: "%", cc: 41 },
+  { id: "feedback",  name: "Feedback",  min: 0,     max: 1.1,  def: 0,    unit: "%", cc: 52 },
+  { id: "pingpong",  name: "Ping-Pong", min: 0,     max: 1,    def: 0,    unit: "%", cc: 53 },
+  { id: "echo",      name: "Level",     min: 0,     max: 1,    def: 0.8,  unit: "%", cc: 54 },
   { id: "hold",      name: "Hold",      kind: "toggle", cc: 81 },
   { id: "throw",     name: "Throw",     kind: "trigger", cc: 82 },
   { id: "decay",     name: "Decay",     min: 0.5,   max: 2,    def: 1,    unit: "x", cc: 23 },
-  { id: "bright",    name: "Bright",    min: 0,     max: 1,    def: 0.7,  unit: "%", cc: 24 },
+  { id: "bright",    name: "Bright",    min: 0,     max: 1,    def: 0.5,  unit: "%", cc: 24 },
   { id: "reverb",    name: "Level",     min: 0,     max: 1,    def: 0.3,  unit: "%", cc: 25 },
-  { id: "type",      name: "Type",      labels: ["Pedal", "Room", "Chamber", "Hall", "Plate", "Spring", "Shimmer"], def: 3, cc: 83 }
-]);
+  { id: "type",      name: "Type",      labels: ["Room", "Chamber", "Hall", "Plate", "Spring", "Shimmer", "Space"], def: 2, cc: 83 },
+  { id: "drive_reset",      name: "Reset",     kind: "trigger", cc: 101 },
+  { id: "drive_mod_reset",  name: "Reset Mod", kind: "trigger", cc: 102 },
+  { id: "delay_reset",      name: "Reset",     kind: "trigger", cc: 103 },
+  { id: "delay_mod_reset",  name: "Reset Mod", kind: "trigger", cc: 104 },
+  { id: "reverb_reset",     name: "Reset",     kind: "trigger", cc: 105 },
+  { id: "reverb_mod_reset", name: "Reset Mod", kind: "trigger", cc: 106 },
+  { id: "mix",       name: "Mix",       min: 0,     max: 1,    def: 0.5,  unit: "%", cc: 59 },
+  { id: "mix_reset",        name: "Reset",     kind: "trigger", cc: 107 }
+], { except: ["speed"] }));
 </script>
 
 <!-- ===== WIRING ===== -->
@@ -149,8 +209,9 @@ put("driveRow", Lab.knob(c.drive, { colour: "var(--coral)" }));
 put("driveRow", Lab.knob(c.speed, { colour: "var(--cyan)" }));
 const q1 = put("driveRow", Lab.reading("Q1", "var(--amber)"));
 
-const time = put("delayRow", Lab.fader(c.time));
-time.el.appendChild(Lab.amount(c.time_mod, { tag: "Q1", tagClass: "q1" }).el);
+put("input", Lab.input(c));
+
+put("delayRow", Lab.fader(c.time));
 put("delayRow", Lab.fader(c.feedback));
 put("delayRow", Lab.fader(c.pingpong));
 put("delayRow", Lab.fader(c.echo));
@@ -161,20 +222,27 @@ put("reverbRow", Lab.knob(c.decay));
 put("reverbRow", Lab.knob(c.bright, { colour: "var(--cyan)" }));
 put("reverbRow", Lab.knob(c.reverb, { colour: "var(--cream)" }));
 put("reverbType", Lab.choice(c.type));
+put("mixRow", Lab.fader(c.mix));
+
+// Every section with knobs has a Reset; one with attenuverters also a Reset Mod.
+put("driveLabel", Lab.resets(c, [{ id: "drive_reset", knobs: ["drive", "speed"] }, { id: "drive_mod_reset", knobs: ["drive_mod"], toZero: true }]));
+put("delayLabel", Lab.resets(c, [{ id: "delay_reset", knobs: ["time", "feedback", "pingpong", "echo"] },
+  { id: "delay_mod_reset", knobs: ["time_mod", "feedback_mod", "pingpong_mod", "echo_mod"], toZero: true }]));
+put("mixLabel", Lab.resets(c, [{ id: "mix_reset", knobs: ["mix"] }]));
+put("reverbLabel", Lab.resets(c, [{ id: "reverb_reset", knobs: ["decay", "bright", "reverb"] }, { id: "reverb_mod_reset", knobs: ["decay_mod", "bright_mod", "reverb_mod"], toZero: true }]));
 
 const drawScope = Lab.lorenz(document.getElementById("scope"));
-const hitMeter = Lab.meter(document.getElementById("meter"), 2);
+const out = put("output", Lab.output());
 
 Lab.fit(document.getElementById("panel"), 40, 100);
 
 // What the sound sends with lab.show() arrives here, 30 times a second.
 Lab.sketch(c, (shown, peak) => {
-  hitMeter(peak.out);
+  out.hit(peak.out);
   if (shown.lorenz) {
     const [x, z, q] = shown.lorenz;
     drawScope(x, z);
     q1.show(q);
-    time.ghost(shown.time);
   }
 });
 </script>
@@ -182,43 +250,54 @@ Lab.sketch(c, (shown, peak) => {
 <!-- ===== SOUND ===== -->
 <script type="text/sound" id="sound">
 function setup(lab, rate) {
-  return { lab, echo: lab.echo(), reverb: lab.reverb(), lorenz: lab.lorenz(), send: { left: new Float32Array(128), right: new Float32Array(128) }, throwing: 0 };
+  const pair = () => ({ left: new Float32Array(128), right: new Float32Array(128) });
+  return { lab, echo: lab.echo(), reverb: lab.reverb(), mod: lab.modulation(), dry: pair(), send: pair(), wet: pair(), throwing: 0 };
 }
 
 function process(s, c, input, output, n) {
-  const l = s.lorenz.run(c.speed);
+  // Every control with an attenuverter, where the modulation has taken it: m.value.time and so on.
+  const m = s.mod.run(c, c.speed), v = m.value;
 
-  // Drive: this part is new code, a soft clip that keeps its loudness.
-  const push = 1 + 14 * c.drive * c.drive, back = 1 / Math.sqrt(push);
+  // Drive: this part is new code, a soft clip that keeps its loudness. It is the dry sound.
+  const push = 1 + 14 * v.drive * v.drive, back = 1 / Math.sqrt(push), dry = s.dry, wet = s.wet;
   for (let i = 0; i < n; i++) {
-    output.left[i] = Math.tanh(input.left[i] * push) * back;
-    output.right[i] = Math.tanh(input.right[i] * push) * back;
+    dry.left[i] = Math.tanh(input.left[i] * push) * back;
+    dry.right[i] = Math.tanh(input.right[i] * push) * back;
   }
 
-  // Delay, its time moved by the Lorenz. Throw sends a moment into it at full level.
-  const time = Math.max(20, Math.min(1500, c.time + l.q[0] * c.time_mod * 700));
-  s.echo.set({ seconds: time / 1000, feedback: c.feedback, pingPong: c.pingpong, hold: c.hold >= 0.5 });
+  // Delay, fed at full level. Throw sends a moment into it louder still.
+  s.echo.set({ seconds: v.time / 1000, feedback: v.feedback, pingPong: v.pingpong, hold: c.hold >= 0.5 });
   for (let i = 0; i < n; i++) {
     s.throwing += ((c.throw >= 0.5 ? 1 : 0) - s.throwing) * 0.002;
-    const level = 0.6 + 0.8 * s.throwing;
-    s.send.left[i] = output.left[i] * level;
-    s.send.right[i] = output.right[i] * level;
+    const level = 1 + 0.8 * s.throwing;
+    s.send.left[i] = dry.left[i] * level;
+    s.send.right[i] = dry.right[i] * level;
   }
   const echo = s.echo.run(s.send);
   for (let i = 0; i < n; i++) {
-    output.left[i] += echo.left[i] * c.echo;
-    output.right[i] += echo.right[i] * c.echo;
+    wet.left[i] = echo.left[i] * v.echo;
+    wet.right[i] = echo.right[i] * v.echo;
+    s.send.left[i] = dry.left[i] + wet.left[i];
+    s.send.right[i] = dry.right[i] + wet.right[i];
   }
 
-  // Reverb, hearing everything before it.
-  const wet = s.reverb.set({ decay: c.decay, brightness: c.bright, type: c.type }).run(output);
+  // Reverb, hearing the dry sound and the echoes. The wet is the echoes and the reverb, never the dry.
+  const verb = s.reverb.set({ decay: v.decay, brightness: v.bright, type: c.type + 1 }).run(s.send);   // the library's 0 is Pedal
   for (let i = 0; i < n; i++) {
-    output.left[i] += wet.left[i] * c.reverb;
-    output.right[i] += wet.right[i] * c.reverb;
+    wet.left[i] += verb.left[i] * v.reverb;
+    wet.right[i] += verb.right[i] * v.reverb;
   }
 
-  s.lab.show("lorenz", [l.x, l.z, l.q[0]]);
-  s.lab.show("time", (time - 20) / 1480);
+  // Mix: equal power. At the bottom only the dry, at the top only the wet, both at the middle. Then a ceiling, as
+  // Sloth No More's: nothing under 0.7 is touched, and it never reaches 1, so a runaway Feedback stays clean.
+  const angle = c.mix * Math.PI / 2, dryGain = c.mix >= 1 ? 0 : Math.cos(angle), wetGain = Math.sin(angle) * 1.4;
+  const ceiling = x => { const a = Math.abs(x); return a <= 0.7 ? x : Math.sign(x) * (0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28)); };
+  for (let i = 0; i < n; i++) {
+    output.left[i] = ceiling(dry.left[i] * dryGain + wet.left[i] * wetGain);
+    output.right[i] = ceiling(dry.right[i] * dryGain + wet.right[i] * wetGain);
+  }
+
+  s.lab.show("lorenz", [m.x, m.z, m.q[0]]);
 }
 </script>
 
