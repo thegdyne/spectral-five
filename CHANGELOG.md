@@ -5,6 +5,7 @@
 Projects saved with 0.1.0 open as they were: Input starts at 0 dB with Mute off.
 
 - **Input:** a level, a Mute and a meter at the top left, before Drive. CC 28 and CC 88.
+- **Which build is it?** Hover over the nameplate for the version and build number.
 
 ## 0.1.0
 
