@@ -4,6 +4,8 @@ A spectral effect, by Rumination Lab. It splits the sound into its frequencies, 
 balance from dark to bright, gate away every frequency that is too quiet (or keep only those), and
 freeze what is playing into a held chord that carries on under you.
 
+![The Spectral Five panel](docs/images/panel.png)
+
 For macOS (AU and VST3), Windows and Linux (VST3 and a standalone app). Free and open source.
 
 ## Install
