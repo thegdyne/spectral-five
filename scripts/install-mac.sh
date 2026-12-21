@@ -29,6 +29,11 @@ main() {
 
     echo "Downloading $url"
     curl -fL --progress-bar -o "$tmp/release.zip" "$url"
+    curl -fsSL -o "$tmp/SHA256SUMS" "${url%/*}/SHA256SUMS"
+    want=$(awk -v f="${url##*/}" '$2 == f || $2 == "*"f {print $1}' "$tmp/SHA256SUMS")
+    have=$(shasum -a 256 "$tmp/release.zip" | awk '{print $1}')
+    [[ -n "$want" && "$want" == "$have" ]] || { echo "Checksum mismatch: the download is not the released file. Nothing was installed." >&2; exit 1; }
+    echo "Checksum OK"
     unzip -q "$tmp/release.zip" -d "$tmp/release"
     au=$(find "$tmp/release" -type d -name "$name.component" -print -quit)
     vst3=$(find "$tmp/release" -type d -name "$name.vst3" -print -quit)
