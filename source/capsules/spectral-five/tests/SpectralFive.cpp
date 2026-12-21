@@ -109,3 +109,25 @@ TEST_CASE ("Freeze holds the sound after it stops, and lets it go", "[capsule]")
     rig.run (100, 0.0f);
     CHECK (rig.loudest (4800) < 0.0001f);
 }
+
+TEST_CASE ("Input sets the level going in, Mute silences it, and a freeze carries on under Mute", "[capsule]")
+{
+    capsule::Settings settings;
+    settings.inputDb = 6.0f;
+    Rig rig { settings };
+    rig.run (400, 0.1f);
+    CHECK (std::abs (rig.loudest (4800) - 0.1995f) < 0.004f);
+
+    rig.settings.muted = true;
+    rig.run (400, 0.1f);
+    CHECK (rig.loudest (4800) < 0.0001f);
+
+    rig.settings.muted = false;
+    rig.run (200, 0.1f);
+    rig.settings.freeze.freeze = true;
+    rig.settings.freeze.blend = 1.0f;
+    rig.run (50, 0.1f);
+    rig.settings.muted = true;
+    rig.run (750, 0.1f);
+    CHECK (rig.loudest (4800) > 0.02f);
+}

@@ -2,6 +2,7 @@
 
 #include "../../engine/DryDelay.h"
 #include "../../library/rumination-lab/sound/Drive.h"
+#include "../../library/rumination-lab/sound/Input.h"
 #include "../../library/rumination-lab/sound/SpectralNodes.h"
 #include "Parameters.h"
 #include <algorithm>
@@ -12,9 +13,9 @@
 #include <numbers>
 #include <span>
 
-// Spectral Five. Drive, then the sound as frequency bins through Tilt, Bin Gate and Freeze, and back. Slots 4
+// Spectral Five. The library's input stage (Input and Mute) and Drive, then the sound as frequency bins through Tilt, Bin Gate and Freeze, and back. Slots 4
 // and 5 are empty: a new effect goes in change(), after the freeze. Drive is on the wet path only, so Mix and
-// Delta use the input as it came, held back to line up. The page is ui/index.html.
+// Delta use the input as it left the input stage, held back to line up. The page is ui/index.html.
 namespace capsule
 {
 using rumination::Bins, rumination::Frame;
@@ -31,6 +32,8 @@ struct Settings
     rumination::SpectralFreeze::Settings freeze;
     float mix = 1.0f;       // 0 input, 1 wet
     bool delta = false;     // only what the plugin changes: the wet less the input, whatever Mix is
+    float inputDb = 0.0f;
+    bool muted = false;
 };
 
 class Capsule
@@ -55,12 +58,15 @@ public:
             { isOn (param::freezeLatch), get (param::freezeBlend) / 100.0f,
               static_cast<rumination::SpectralFreeze::Motion> (std::clamp (index (param::freezePhase), 0, 2)), isOn (param::freezeBypass) },
             get (param::mix) / 100.0f,
-            index (param::audition) > 0
+            index (param::audition) > 0,
+            get (param::input),
+            isOn (param::inputMute)
         };
     }
 
     void prepare (double sampleRate, const Settings& settings)
     {
+        input.prepare (sampleRate, settings.inputDb, settings.muted);
         drive.set ({ settings.driveDb });   // before prepare, which starts there
         drive.prepare (sampleRate);
         spectrum.prepare (size);
@@ -81,6 +87,7 @@ public:
     // In place, stereo.
     void process (float* left, float* right, int samples, const Settings& settings) noexcept
     {
+        input.set (settings.inputDb, settings.muted);
         drive.set ({ settings.driveDb });
         tilt.set (settings.tilt);
         gate.set (settings.gate);
@@ -89,8 +96,9 @@ public:
         auto peakLeft = 0.0f, peakRight = 0.0f;
         for (int i = 0; i < samples; ++i)
         {
-            const auto [dryLeft, dryRight] = dry.tick (left[i], right[i]);
-            const auto wet = spectrum.tick (drive.tick ({ left[i], right[i] }), [this] (Bins l, Bins r) { change (l, r); });
+            const auto in = input.tick ({ left[i], right[i] });
+            const auto [dryLeft, dryRight] = dry.tick (in.left, in.right);
+            const auto wet = spectrum.tick (drive.tick (in), [this] (Bins l, Bins r) { change (l, r); });
             dryLevel += (dryTo - dryLevel) * glide;
             wetLevel += (wetTo - wetLevel) * glide;
             left[i] = dryLeft * dryLevel + wet.left * wetLevel;
@@ -98,6 +106,7 @@ public:
             peakLeft = std::max (peakLeft, std::abs (left[i]));
             peakRight = std::max (peakRight, std::abs (right[i]));
         }
+        input.publish();
         raise (outLeft, peakLeft);
         raise (outRight, peakRight);
     }
@@ -109,6 +118,7 @@ public:
         // The output's peaks since the last call.
         const std::array peaks { outLeft.exchange (0.0f, std::memory_order_relaxed), outRight.exchange (0.0f, std::memory_order_relaxed) };
         out ("out", peaks);
+        out ("in", input.takePeaks());
         const std::array rateNow { shownRate.load (std::memory_order_relaxed) };
         out ("rate", rateNow);
         std::array<float, shownCount> now {};
@@ -174,6 +184,7 @@ private:
         while (value > now && ! peak.compare_exchange_weak (now, value, std::memory_order_relaxed)) {}
     }
 
+    rumination::Input input;
     rumination::Drive drive;
     rumination::Spectrum spectrum;
     rumination::SpectralTilt tilt;

@@ -58,6 +58,8 @@ It opens close to transparent: Drive at 0 dB, Tilt flat, the gate fully open and
 
 ## The controls
 
+- **Input:** the level going in, with a **Mute** and a meter. At 0 dB the sound goes in as it came. A freeze
+  carries on while it is muted.
 - **Drive:** up pushes the sound into a soft ceiling, which fades in over the first 6 dB; down only turns
   it down. It sits before the gate, so it also moves where the Threshold catches.
 - **Tilt:** **Slope** tips the spectrum, up to 12 dB per octave either way, around **Pivot**
@@ -68,7 +70,7 @@ It opens close to transparent: Drive at 0 dB, Tilt flat, the gate fully open and
 - **Freeze:** holds the spectrum from the moment it goes on. **Blend** fades from the live sound to the
   held one. **Phase** is how the held sound moves: Live follows the input, Locked carries on at the
   pitches that were frozen, Jitter is the same but rougher and wider. **Bypass** takes it out.
-- **Mix:** from the dry input to the effect.
+- **Mix:** from the dry input (after Input) to the effect.
 - **Audition:** **Wet** is the normal sound. **Delta** plays only the difference the effect makes,
   whatever Mix is, so you can hear exactly what the gate or the tilt is doing.
 
