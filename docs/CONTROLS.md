@@ -19,6 +19,7 @@ How the signal path works: [ARCHITECTURE.md](ARCHITECTURE.md). Default MIDI CCs:
 | Gate Smooth | `gate_smooth` | Knob | 0 to 100 % | 35 % |
 | Freeze Blend | `freeze_blend` | Knob | 0 to 100 % | 65 % |
 | Mix | `mix` | Knob | 0 to 100 % | 100 % |
+| Input | `input_level` | Knob | -24 to 12 dB | 0 dB |
 | Gate Mode | `gate_mode` | Steps | Keep, Inverse | Keep |
 | Freeze Phase | `freeze_phase` | Steps | Live, Locked, Jitter | Locked |
 | Audition | `audition` | Steps | Wet, Delta | Wet |
@@ -26,3 +27,4 @@ How the signal path works: [ARCHITECTURE.md](ARCHITECTURE.md). Default MIDI CCs:
 | Gate Bypass | `gate_bypass` | Switch | Off, On | Off |
 | Freeze | `freeze_latch` | Switch | Off, On | Off |
 | Freeze Bypass | `freeze_bypass` | Switch | Off, On | Off |
+| Input Mute | `input_mute` | Switch | Off, On | Off |
