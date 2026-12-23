@@ -131,3 +131,23 @@ TEST_CASE ("Input sets the level going in, Mute silences it, and a freeze carrie
     rig.run (750, 0.1f);
     CHECK (rig.loudest (4800) > 0.02f);
 }
+
+TEST_CASE ("A freeze goes on sounding when the host changes its buffer size or restarts its audio", "[capsule]")
+{
+    Rig rig { capsule::Settings {} };
+    rig.run (200, 0.5f);
+    rig.settings.freeze.freeze = true;
+    rig.settings.freeze.blend = 1.0f;
+    rig.run (50, 0.5f);
+    rig.run (400, 0.0f);
+    const auto before = rig.loudest (4800);
+    CHECK (before > 0.1f);
+
+    rig.capsule.prepare (rate, rig.settings);
+    rig.run (400, 0.0f);
+    CHECK (rig.loudest (4800) > 0.5f * before);
+
+    rig.settings.freeze.freeze = false;
+    rig.run (100, 0.0f);
+    CHECK (rig.loudest (4800) < 0.0001f);
+}
