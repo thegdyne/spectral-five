@@ -1,0 +1,2 @@
+# Input, Drive and Tilt together can ask for about 28 dB of gain, and that is meant.
+loudest 40 dB
