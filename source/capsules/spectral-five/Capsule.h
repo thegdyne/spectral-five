@@ -9,7 +9,6 @@
 #include <array>
 #include <atomic>
 #include <cmath>
-#include <limits>
 #include <numbers>
 #include <span>
 
@@ -41,8 +40,9 @@ class Capsule
 public:
     static constexpr int size = 512;   // of the FFT: 11 ms at 48 kHz
     static constexpr int latencySamples = size + rumination::Drive::latencySamples;
-    // A freeze sounds on with nothing coming in.
-    static constexpr double tailSeconds = std::numeric_limits<double>::infinity();
+    // A freeze sounds on with nothing coming in. An hour, not infinity: release builds use fast maths, where infinity
+    // isn't safe to pass on.
+    static constexpr double tailSeconds = 3600.0;
     // What is frozen isn't saved, so a project that came back frozen would hold silence.
     static constexpr std::array notSaved { param::freezeLatch.id };
 

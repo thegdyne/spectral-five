@@ -24,14 +24,15 @@ window.Lab = (() => {
 
   // A control's value: min to max, or a list of labels, or on and off (kind "toggle", or "trigger"
   // for one that is on while pressed). `def` is where it starts and resets to; skew below 1 gives
-  // more of the travel to the low end, as JUCE's does. id, name, unit and cc are for showing it.
-  function control({ id = "", name = "", min = 0, max = 1, def = min, unit = "", cc = null, skew = 1, labels = null, kind = null } = {}) {
+  // more of the travel to the low end, as JUCE's does. id, name, unit and cc are for showing it; help is a line on
+  // what it is for, shown when the pointer rests on it.
+  function control({ id = "", name = "", min = 0, max = 1, def = min, unit = "", cc = null, skew = 1, labels = null, kind = null, help = "" } = {}) {
     if (labels) [min, max] = [0, labels.length - 1];
     const toUnit = v => (max > min ? Math.pow(unitOf(v, min, max), skew) : 0);
     const home = toUnit(Number(def)), listeners = new Set();
     let at = home;
     const self = {
-      id, name, cc, labels, kind: kind ?? (labels ? "choice" : "continuous"), range: { min, max, skew },
+      id, name, cc, help, labels, kind: kind ?? (labels ? "choice" : "continuous"), range: { min, max, skew },
       getNormalisedValue: () => at,
       setNormalisedValue(v) { if (unit01(v) !== at) { at = unit01(v); listeners.forEach(fn => fn(at)); } },
       getScaledValue() { const v = min + Math.pow(at, 1 / skew) * (max - min); return labels ? Math.round(v) : v; },
@@ -65,7 +66,8 @@ window.Lab = (() => {
   function withMods(list, { except = [] } = {}) {
     const ids = new Set(list.map(c => c.id)), still = [...keepStill, ...except];
     const moves = list.filter(c => !c.labels && !c.kind && !c.id.endsWith("_mod") && !still.includes(c.id) && !ids.has(c.id + "_mod"));
-    return [...list, ...moves.map(c => ({ id: c.id + "_mod", name: c.name + " Mod", min: -1, max: 1, def: 0, unit: "%", modOf: c.id }))];
+    return [...list, ...moves.map(c => ({ id: c.id + "_mod", name: c.name + " Mod", min: -1, max: 1, def: 0, unit: "%", modOf: c.id,
+      help: `How far the modulation moves ${c.name}, and which way. At 0 it stays where it is set` }))];
   }
   const phaseTag = state => ({ tag: Math.round(360 * state.phase / state.phases) + "\u00b0", tagClass: "q" + (1 + Math.floor(4 * state.phase / state.phases)) });
 
@@ -74,8 +76,12 @@ window.Lab = (() => {
     label: state.name ?? "", badge: state.cc != null ? `CC ${state.cc}` : "", reset: state.reset ?? null, ...options
   });
   // Marks a part as its control's, and shows the value in place of the name while it moves.
+  // A control's tooltip ends with its CC, so it can be found with the CC tags hidden (Lab.ccSwitch).
+  const withCc = (text, state) => state.cc == null || /\bCC \d/.test(text ?? "") ? text : (text ? text + "\n" : "") + "CC " + state.cc;
   function belongs(el, state, label = null) {
     if (state.id) el.dataset.param = state.id;
+    if (state.help && !el.title) el.title = state.help;
+    el.title = withCc(el.title, state);
     if (!label || !state.text) return;
     let back = 0;
     state.valueChangedEvent.addListener(() => {
@@ -88,7 +94,17 @@ window.Lab = (() => {
 
   // Puts a picture in `el` and returns show(0 to 1), which picks its frame. `height` is in pixels;
   // the width is too, or all of `el` when left out.
+  // Which pictures stand for which parts: Lab.look({ knob: "knob_deck", knob_small: "knob_deck_small", fader_cap:
+  // "fader_cap_deck" }) before the panel is made gives it the deck set, to go with the transport keys. It also takes
+  // knobSize (the main knobs' size in pixels: 43 unless asked, 60 with readable "large"), ticks and track (the colours of the marks and the
+  // line round a knob, and a fader's scale), amountSize (the attenuverters', 24 unless asked), amountLabel (a word
+  // before each attenuverter's amount, such as "MOD", so it says what it is) and readable (true: the small print,
+  // CC badges, attenuverter amounts and tags, a size up; "large": bigger again, for a panel shown at about half its
+  // size) and headers ("inline": a section's name and its buttons on one line; a plate with the class float-label
+  // floats that line over its controls, and a header with the class fixed-buttons keeps its buttons at the right).
+  const look = {};
   function picture(el, kind, height, width) {
+    if (look[kind] && pictures[look[kind]]) kind = look[kind];
     const { file, frames, part: [x, y, w, h], round } = pictures[kind];
     const tileH = height / h;
     const box = make(round ? "strip round" : "strip"), img = document.createElement("img");
@@ -125,16 +141,19 @@ window.Lab = (() => {
 
   // Shift makes every drag `fineBy` times finer. It can be pressed or let go at any point of the
   // drag: each movement counts for what Shift was then, so nothing jumps. fine() is whether a
-  // control is being moved that way now, so a readout can show more of the number.
+  // control is being moved that way now, so a readout can show more of the number. A control can
+  // be finer still: state.finer(travel) says how many times, for a knob with `travel` pixels end
+  // to end (Hold Music's Position and Size: a millisecond a pixel, however long the recording).
   const fineBy = 12;
   let fineNow = false;
   const fine = () => fineNow;
-  function nudges(e, state, along) {
+  function nudges(e, state, along, travel = 0) {
     let last = along(e), at = state.getNormalisedValue();
+    const finer = () => Math.max(fineBy, (travel && state.finer?.(travel)) || fineBy);
     return ev => {
       const now = along(ev);
       fineNow = ev.shiftKey;
-      at = unit01(at + (now - last) / (fineNow ? fineBy : 1));
+      at = unit01(at + (now - last) / (fineNow ? finer() : 1));
       last = now;
       state.setNormalisedValue(at);
     };
@@ -142,8 +161,8 @@ window.Lab = (() => {
 
   // Drag up for more: `travel` pixels from end to end. Double-click resets.
   function turns(el, state, travel, reset) {
-    dragging(el, e => nudges(e, state, ev => -ev.clientY / travel));
-    el.title = "Hold Shift while dragging for fine control";
+    dragging(el, e => nudges(e, state, ev => -ev.clientY / travel, travel));
+    el.title = (state.help ? state.help + "\n" : "") + "Hold Shift while dragging for fine control";
     if (!reset) return;
     el.title += ". Double-click to reset";
     el.addEventListener("dblclick", reset);
@@ -152,9 +171,9 @@ window.Lab = (() => {
   // ---- controls ----
 
   const arc = "M 11 45 A 24 24 0 1 1 45 45";
-  const ticks = Array.from({ length: 11 }, (_, i) => {
+  const ticks = colour => Array.from({ length: 11 }, (_, i) => {
     const a = (-225 + 27 * i) * Math.PI / 180, at = r => `${(28 + r * Math.cos(a)).toFixed(2)} ${(28 + r * Math.sin(a)).toFixed(2)}`;
-    return `<path d="M ${at(25.5)} L ${at(28.6)}" stroke="#b08a4c" stroke-width="1"/>`;
+    return `<path d="M ${at(25.5)} L ${at(28.6)}" stroke="${colour}" stroke-width="1"/>`;
   }).join("");
 
   // The big brass knob, with its ring. ghost(0 to 1) shows where modulation has taken it; label is
@@ -162,8 +181,9 @@ window.Lab = (() => {
   function knob(state, options = {}) {
     if (state.mod && options.mod !== false) return moved(state, state.mod, { ...phaseTag(state), ...options });
     const { label, badge, reset, colour = "var(--amber)", lamp = false } = said(state, options);
-    const el = make("ctrl", `${badgeHtml(badge)}<div class="ctrl-main"><div class="knob-wrap"><svg class="knob-arc" viewBox="0 0 56 56">${ticks}<path d="${arc}" fill="none" stroke="#8a6c3c" stroke-width="1.6"/><path class="arc-mod" d="${arc}" pathLength="100" fill="none" stroke="var(--cyan)" stroke-width="1.5" opacity="0.55" stroke-dasharray="100" stroke-dashoffset="100"/><path class="arc-val" d="${arc}" pathLength="100" fill="none" stroke="${colour}" stroke-width="3" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100"/></svg><div class="knob-crown"></div>${lamp ? '<div class="loop-dot"></div>' : ""}</div><div class="ctrl-label" data-value>${label}</div></div>`);
-    const turn = picture(el.querySelector(".knob-crown"), "knob", 43, 43);
+    const size = look.knobSize ?? (look.readable === "large" ? 60 : 43), wrap = Math.round(size * 52 / 43);
+    const el = make("ctrl", `${badgeHtml(badge)}<div class="ctrl-main" style="width:${Math.max(62, wrap + 12)}px"><div class="knob-wrap" style="width:${wrap}px;height:${wrap}px"><svg class="knob-arc" viewBox="0 0 56 56">${ticks(look.ticks ?? "#b08a4c")}<path d="${arc}" fill="none" stroke="${look.track ?? "#8a6c3c"}" stroke-width="1.6"/><path class="arc-mod" d="${arc}" pathLength="100" fill="none" stroke="var(--cyan)" stroke-width="1.5" opacity="0.55" stroke-dasharray="100" stroke-dashoffset="100"/><path class="arc-val" d="${arc}" pathLength="100" fill="none" stroke="${colour}" stroke-width="3" stroke-linecap="round" stroke-dasharray="100" stroke-dashoffset="100"/></svg><div class="knob-crown" style="width:${size}px;height:${size}px"></div>${lamp ? '<div class="loop-dot"></div>' : ""}</div><div class="ctrl-label" data-value>${label}</div></div>`);
+    const turn = picture(el.querySelector(".knob-crown"), "knob", size, size);
     const ring = el.querySelector(".arc-val"), ghostRing = el.querySelector(".arc-mod"), dot = el.querySelector(".loop-dot");
     const draw = (path, n) => { path.style.strokeDashoffset = (100 * (1 - unit01(n))).toFixed(1); };
     if (dot) {
@@ -177,18 +197,24 @@ window.Lab = (() => {
     return { el, label: el.querySelector(".ctrl-label"), lamp: dot, ghost: n => draw(ghostRing, n) };
   }
 
-  // The small black knob for an amount either side of noon, with a tag for what it listens to.
+  // The small black knob for an amount either side of noon, with a tag for what it listens to. word puts another word
+  // on its readout than the look's (MOD); rest is where it does nothing (0.5, noon; 0 for an amount from fully left).
   // Put it in a knob's el (Lab.moved does): dragging it doesn't move its parent. For a fader use
   // Lab.movedFader, which puts it to the right so the fader keeps its height.
-  function amount(state, { tag = "", tagClass = "", text = n => Math.round(n * 200 - 100) + "%", reset = state.reset ?? null } = {}) {
+  function amount(state, { tag = "", tagClass = "", text = n => Math.round(n * 200 - 100) + "%", reset = state.reset ?? null, word = look.amountLabel, rest = 0.5 } = {}) {
     const el = make("att-wrap", `<div class="att-top-row"><div class="att-dial"></div>${tag ? `<span class="src-badge ${tagClass}">${tag}</span>` : ""}</div><div class="att-val" data-value></div>`);
-    const dial = el.querySelector(".att-dial"), value = el.querySelector(".att-val"), turn = picture(dial, "knob_small", 24, 24);
+    const small = look.amountSize ?? 24;
+    const dial = el.querySelector(".att-dial"), value = el.querySelector(".att-val"), turn = picture(dial, "knob_small", small, small);
+    dial.style.width = dial.style.height = small + "px";
     follow(state, () => {
-      const n = state.getNormalisedValue(), on = Math.abs(n - 0.5) > 1e-6;
+      const n = state.getNormalisedValue(), on = Math.abs(n - rest) > 1e-6;
       turn(n);
       dial.classList.toggle("active", on);
       value.classList.toggle("nz", on);
-      value.textContent = text(n);
+      // With a word on it, the amount is in a small readout of its own, right-aligned and always as wide, so neither
+      // moves as it changes.
+      if (word) value.innerHTML = `<span class="att-word">${word}</span><span class="att-num">${text(n)}</span>`;
+      else value.textContent = text(n);
     });
     el.addEventListener("pointerdown", e => e.stopPropagation());
     el.addEventListener("dblclick", e => e.stopPropagation());
@@ -209,12 +235,38 @@ window.Lab = (() => {
     const { label, badge, reset } = said(state, options);
     const el = make("fader-ctrl", `${badgeHtml(badge)}<div class="fader-track"><div class="fader-slot"></div><div class="fader-cap mod-ghost"></div><div class="fader-cap"></div></div><div class="ctrl-label" data-value>${label}</div>`);
     const [ghostCap, cap] = el.querySelectorAll(".fader-cap");
+    scale(el.querySelector(".fader-track"));
     const put = (c, n) => { c.style.bottom = (8 + unit01(n) * 84) + "%"; };
-    for (const c of [ghostCap, cap]) picture(c, "fader_cap", 21);
+    // Lab.look({ fader: { track, cap: [width, height] } }) makes them bigger.
+    const [capWidth, capHeight] = look.fader?.cap ?? [28, 21];
+    if (look.fader?.track) el.querySelector(".fader-track").style.width = look.fader.track + "px";
+    for (const c of [ghostCap, cap]) {
+      c.style.width = capWidth + "px";
+      c.style.height = capHeight + "px";
+      picture(c, "fader_cap", capHeight);
+    }
     follow(state, () => { put(cap, state.getNormalisedValue()); put(ghostCap, state.getNormalisedValue()); });
     turns(el, state, 180, reset);
     belongs(el, state, el.querySelector(".ctrl-label"));
     return { el, label: el.querySelector(".ctrl-label"), ghost: n => put(ghostCap, n) };
+  }
+
+  // A fader's scale, both sides: a long mark at each quarter, a short one every twentieth. Each mark is put on a whole
+  // pixel, so they are all as sharp and as bright as each other at any size.
+  function scale(track) {
+    const el = make("fader-scale"), marks = [];
+    for (let i = 0; i <= 20; i++)
+      for (const side of ["l", "r"]) {
+        const mark = make(`${side}${i % 5 ? "" : " long"}`, "", "i");
+        if (look.ticks) mark.style.background = look.ticks;
+        el.appendChild(mark);
+        marks.push([mark, i]);
+      }
+    track.classList.add("scaled");
+    track.appendChild(el);
+    const place = () => { const h = el.clientHeight - 1; marks.forEach(([mark, i]) => { mark.style.top = Math.round(i * h / 20) + "px"; }); };
+    place();
+    if (window.ResizeObserver) new ResizeObserver(place).observe(el);
   }
 
   // Drag along `track`, whose ends are `edge` pixels in. A press moves the control there, unless
@@ -280,7 +332,77 @@ window.Lab = (() => {
       else state.setNormalisedValue(state.isOn() ? 0 : 1);
     });
     belongs(part.el, state);
+    if (part.button) part.button.title = part.el.title;   // on the button itself too, so hovering it always shows it
     return part;
+  }
+
+  // The CC switch: a pill (and the C key) that shows or hides every CC tag on the panel, hidden unless asked, so
+  // they are there while a controller is set up and out of the way the rest of the time. Each control's tooltip
+  // still ends with its CC. Remembered in this browser where it can be.
+  function ccSwitch({ key: letter = "c" } = {}) {
+    const part = pill({ label: "CC" });
+    part.el.title = part.button.title = "CC: shows or hides the MIDI CC number on every control, for setting up a " +
+      "controller. Hidden, each control's tooltip still ends with its CC. " + letter.toUpperCase() + " on the keyboard does the same";
+    let shown = false;
+    try { shown = localStorage.getItem("lab-cc-shown") === "1"; } catch {}
+    const show = on => {
+      shown = on;
+      document.documentElement.classList.toggle("lab-hide-cc", !on);
+      part.lit(on);
+      try { localStorage.setItem("lab-cc-shown", on ? "1" : "0"); } catch {}
+    };
+    part.button.addEventListener("click", () => show(!shown));
+    window.addEventListener("keydown", e => {
+      if (e.key.toLowerCase() !== letter || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.("input, textarea, select")) return;
+      show(!shown);
+    });
+    show(shown);
+    return part;
+  }
+
+  // Presets for a control: a row of pills under it, each setting it to one value, lit while it is there.
+  // list is [[label, value], ...] in the control's own units.
+  function presets(state, list, { width = 190, near = 0.0005, help = [] } = {}) {
+    const el = make("choice-row presets", "");
+    el.style.width = width + "px";
+    const pills = list.map(([label, value], i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pill-btn";
+      b.textContent = label;
+      if (help[i]) b.title = help[i];
+      b.addEventListener("click", () => state.setScaledValue(value));
+      el.appendChild(b);
+      return [b, value];
+    });
+    follow(state, () => pills.forEach(([b, value]) => b.classList.toggle("active", Math.abs(state.getScaledValue() - value) < near)));
+    return { el, set: value => state.setScaledValue(value) };
+  }
+
+  // A transport key, as on a tape deck (parts/key_<symbol>_strip.png: up, then latched down and lit): rec,
+  // stop, play, rev, rtz (back to the start) or eject, with its name under it. On its own it works its control as
+  // button() does. A transport whose keys light by what is happening, not only by their own control (Stop lit
+  // while stopped, say), gives lit: () => true or false, and calls the returned show() when that changes.
+  // A slice key has four frames (up, lit, muted, lit while muted): give it frame: () => 0 to 3.
+  function key(state, { symbol, lit = null, frame: which = null, width = 84, ...options } = {}) {
+    const { label, badge } = said(state, options);
+    const el = make("key-ctrl", `${badgeHtml(badge)}<div class="key-face" role="button" tabindex="0"></div><div class="key-label">${label}</div>`);
+    const face = el.querySelector(".key-face");
+    const [, , w, h] = pictures["key_" + symbol].part;
+    const frame = picture(face, "key_" + symbol, Math.round(width * h / w), width);
+    const frames = pictures["key_" + symbol].frames;
+    const show = () => frame(which ? which() / (frames - 1) : (lit ? lit() : state.isOn()) ? 1 : 0);
+    follow(state, show);
+    face.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return;
+      if (state.kind === "trigger") {
+        state.setNormalisedValue(1);
+        window.addEventListener("pointerup", () => setTimeout(() => state.setNormalisedValue(0), 120), { once: true });
+      } else state.setNormalisedValue(state.isOn() ? 0 : 1);
+    });
+    face.title = withCc(state.help ?? "", state);
+    belongs(el, state);
+    return { el, show };
   }
 
   // Fine: on only while it, the computer's Shift or its MIDI button is held. Its control is the
@@ -303,6 +425,8 @@ window.Lab = (() => {
     window.addEventListener("keyup", e => { if (e.key === "Shift") hold("shift", false); });
     window.addEventListener("blur", () => hold("shift", false));
     follow(state, () => part.lit(state.isOn()));
+    b.title = withCc(b.title, state);
+    part.el.title = b.title;
     belongs(part.el, state);
     return part;
   }
@@ -438,6 +562,90 @@ window.Lab = (() => {
     scale();
   }
 
+  // The standard every panel is held to, checked on the page as it is shown (Lab.check(panel)): on screen, no
+  // writing smaller than minText pixels (at the size the panel is shown, after Lab.fit), no writing cut off or
+  // touching other writing, nothing moving when a control shows its value, nothing spilling out of its section, and
+  // every button, key and knob with a tooltip. With ?check in the address it runs by itself, outlines
+  // what fails in red and says how many; Lab.check() returns the list either way.
+  function check(panel = document.querySelector(".panel"), { minText = 10, show = /[?&]check\b/.test(location.search) } = {}) {
+    if (!panel) return [];
+    const scale = panel.getBoundingClientRect().width / (panel.offsetWidth || 1);
+    const seen = el => el.offsetParent !== null && getComputedStyle(el).visibility !== "hidden";
+    const found = [];
+    const note = (el, why) => { found.push({ why, what: (el.textContent || el.title || el.className).trim().slice(0, 40), el }); };
+    for (const el of panel.querySelectorAll("*")) {
+      if (!seen(el)) continue;
+      const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+      if (own) {
+        const px = parseFloat(getComputedStyle(el).fontSize) * scale;
+        if (px < minText) note(el, `writing ${px.toFixed(1)} px on screen, under ${minText}`);
+      }
+    }
+    // Writing cut off: taller than its line, or clipped by a box that hides what spills.
+    for (const el of panel.querySelectorAll("*")) {
+      if (!seen(el) || !el.textContent.trim()) continue;
+      const cs = getComputedStyle(el);
+      const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+      const lh = parseFloat(cs.lineHeight);
+      const clips = s => s.overflow !== "visible";
+      if (own && lh && lh < parseFloat(cs.fontSize) * 0.95 && (clips(cs) || clips(getComputedStyle(el.parentElement))))
+        note(el, "writing taller than its line, so its top or bottom is cut");
+      else if (cs.overflow !== "visible" && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) note(el, "writing cut off by its box");
+    }
+    // Labels on top of each other: two control or key labels in a section that touch.
+    for (const box of panel.querySelectorAll(".plate, .well")) {
+      const inked = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); };
+      const labels = [...box.querySelectorAll(".ctrl-label, .key-label, .att-word")].filter(el => seen(el) && el.textContent.trim()).map(el => [el, inked(el)]);
+      for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
+        const [a, ra] = labels[i], [b, rb] = labels[j];
+        const gap = 3 * scale;
+        if (ra.left < rb.right + gap && rb.left < ra.right + gap && ra.top < rb.bottom && rb.top < ra.bottom) note(b, `touches ${a.textContent.trim()}`);
+      }
+    }
+    // Steady: a control showing its value in place of its name (as it does while it moves) moves nothing else.
+    const parts = [...panel.querySelectorAll(".ctrl, .fader-ctrl, .key-ctrl, .pill-ctrl, .choice-row")].filter(seen);
+    const where = () => parts.map(el => { const r = el.getBoundingClientRect(); return r.left + "," + r.top; });
+    const still = where();
+    for (const label of panel.querySelectorAll(".ctrl-label[data-value]")) {
+      if (!seen(label)) continue;
+      const was = label.textContent;
+      label.textContent = "early 50%";
+      const now = where();
+      label.textContent = was;
+      const owner = label.closest(".ctrl, .fader-ctrl");
+      const pushed = parts.filter((el, i) => now[i] !== still[i] && el !== owner && !el.contains(label));
+      if (pushed.length) note(label, `showing its value moves ${pushed.length} other control${pushed.length > 1 ? "s" : ""}`);
+    }
+    for (const box of panel.querySelectorAll(".plate, .well, .panel-header")) {
+      const r = box.getBoundingClientRect();
+      for (const el of box.querySelectorAll(".ctrl, .key-ctrl, .pill-ctrl, .att-wrap, .resets, .choice-row")) {
+        if (!seen(el)) continue;
+        const e = el.getBoundingClientRect();
+        if (e.left < r.left - 1 || e.right > r.right + 1 || e.top < r.top - 1 || e.bottom > r.bottom + 1) note(el, "spills out of its section");
+      }
+    }
+    for (const el of panel.querySelectorAll("button, .key-face, .knob-wrap, .att-dial")) {
+      if (!seen(el)) continue;
+      let up = el, told = false;
+      while (up && up !== panel) { if (up.title && !/^CC \d+$/.test(up.title)) { told = true; break; } up = up.parentElement; }
+      if (!told) note(el, "no tooltip");
+    }
+    if (show) {
+      document.querySelectorAll(".lab-check-fail").forEach(el => el.classList.remove("lab-check-fail"));
+      found.forEach(f => f.el.classList.add("lab-check-fail"));
+      let badge = document.getElementById("lab-check");
+      if (!badge) { badge = make("lab-check-badge"); badge.id = "lab-check"; document.body.appendChild(badge); }
+      const kinds = {};
+      for (const f of found) { const k = f.why.replace(/[\d.]+ px/, "n px").replace(/^touches .*/, "touches other writing").replace(/moves \d+ other controls?/, "moves other controls"); kinds[k] = (kinds[k] || 0) + 1; }
+      badge.textContent = found.length ? `Panel check: ${found.length} to fix (outlined red): ` + Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join("; ") : "Panel check: all good";
+      badge.classList.toggle("ok", !found.length);
+      console.table(found.map(({ why, what }) => ({ why, what })));
+    }
+    return found;
+  }
+  if (/[?&]check\b/.test(location.search))
+    window.addEventListener("load", () => setTimeout(() => { check(); window.addEventListener("resize", () => check()); }, 300));
+
   // A knob with its attenuverter beside it, tagged with what moves it (from Sloth No More). show(0 to 1)
   // puts a dot on the ring where modulation has taken it, and a line to it from where the knob is set.
   // live() says whether to show them: say false while the amount is 0 or modulation is off.
@@ -491,29 +699,34 @@ window.Lab = (() => {
   // the same lists as the capsule's (params/Resets.h). A click works here as well, so it works while the
   // host isn't playing. Put el in the section's label: it sits on the right.
   function resets(controlsById, list) {
-    const el = make("resets");
+    const el = make("resets"), parts = [];
     for (const { id, knobs, toZero = false } of list) {
       const part = button(controlsById[id]);
+      part.el.title ||= toZero ? "Turns this section's small modulation knobs back to 0, so nothing here moves"
+        : "Puts this section's knobs back where they start";
       part.button.addEventListener("click", () => {
         for (const knob of knobs) toZero ? controlsById[knob].setScaledValue(0) : controlsById[knob].reset();
       });
       el.append(part.el);
+      parts.push(part);
     }
-    return { el };
+    return { el, parts };
   }
 
   // The standard input stage, for the header: Input in dB (drag it, double-click for 0 dB), Mute and a meter.
   // c needs input_level (-24 to 12 dB) and input_mute (a toggle). A sketch feeds the meter by itself; a
   // plugin page calls c.input_level.showPeak([left, right]).
-  function input(c) {
-    const el = make("input-strip", `<div class="input-knob" data-param="input_level"><span>INPUT</span><div class="input-dial"></div><span class="input-db" data-value></span></div>`);
+  // mute: false leaves the Mute button out, for a page that has it elsewhere (deck.js, the transport's IN MUTE). size is the
+  // knob's. A double-click anywhere on it, its number too, is 0 dB.
+  function input(c, { mute = true, size = 27 } = {}) {
+    const el = make("input-strip", `<div class="input-knob" data-param="input_level"><span>INPUT</span><div class="input-dial" style="width: ${size}px; height: ${size}px"></div><span class="input-db"></span></div>`);
     const grab = el.querySelector(".input-knob"), db = el.querySelector(".input-db");
-    plainKnob(el.querySelector(".input-dial"), c.input_level, { size: 27, reset: c.input_level.reset, grab });
+    plainKnob(el.querySelector(".input-dial"), c.input_level, { size, reset: c.input_level.reset, grab });
     // Rounded before the sign, so a hair off zero, as a plugin sends it, is "0.0" and not "+0.0" or "-0.0".
     const say = () => { const v = Math.round(c.input_level.getScaledValue() * 10) / 10 || 0; db.textContent = (v > 0 ? "+" : "") + v.toFixed(1) + " dB"; };
     c.input_level.valueChangedEvent.addListener(say);
     say();
-    el.append(button(c.input_mute).el);
+    if (mute) el.append(button(c.input_mute).el);
     const meterEl = make("input-meter");
     meterEl.title = "What comes in, after Input, left and right";
     el.append(meterEl);
@@ -538,24 +751,77 @@ window.Lab = (() => {
 
   // A recorded buffer on a canvas, oldest on the left, and the box over the part that loops (from Sloth
   // No More). t: { wave (peaks 0 to 1), begin and size (parts of the buffer), head, on (frozen) }.
-  function waveBox(ctx, { x, y, w, h }, { wave, begin = 0, size = 1, head = 0, on = false }) {
-    const bar = w / wave.length;
-    for (let i = 0; i < wave.length; i++) {
-      const tall = Math.max(2, Math.min(1, wave[i] * 1.3) * h), inside = i / wave.length >= begin && i / wave.length <= begin + size;
-      ctx.fillStyle = inside ? (on ? "rgba(242, 235, 217, 0.9)" : "rgba(242, 235, 217, 0.5)") : "rgba(242, 235, 217, 0.2)";
-      ctx.fillRect(x + i * bar, y + (h - tall) / 2, Math.max(1, bar - 2), tall);
+  // A waveform with a loop box over it. With several loops on one waveform: draw it once, then each box with
+  // bars: false and a colour of its own ("r, g, b").
+  function waveBox(ctx, { x, y, w, h }, { wave, begin = 0, size = 1, head = 0, on = false, colour = "244, 184, 72", bars = true }) {
+    if (bars) {
+      const bar = w / wave.length;
+      for (let i = 0; i < wave.length; i++) {
+        const tall = Math.max(2, Math.min(1, wave[i] * 1.3) * h), inside = i / wave.length >= begin && i / wave.length <= begin + size;
+        ctx.fillStyle = inside ? (on ? "rgba(242, 235, 217, 0.9)" : "rgba(242, 235, 217, 0.5)") : "rgba(242, 235, 217, 0.2)";
+        ctx.fillRect(x + i * bar, y + (h - tall) / 2, Math.max(1, bar - 2), tall);
+      }
     }
     const boxAt = x + begin * w, boxWide = Math.max(4, Math.min(size, 1 - begin) * w);
-    ctx.fillStyle = on ? "rgba(244, 184, 72, 0.24)" : "rgba(244, 184, 72, 0.10)";
+    ctx.fillStyle = `rgba(${colour}, ${on ? 0.24 : 0.10})`;
     ctx.fillRect(boxAt, y - 6, boxWide, h + 12);
-    ctx.strokeStyle = on ? "#f4b848" : "rgba(244, 184, 72, 0.5)";
+    ctx.strokeStyle = `rgba(${colour}, ${on ? 1 : 0.5})`;
     ctx.lineWidth = 3;
     ctx.strokeRect(boxAt, y - 6, boxWide, h + 12);
     if (on) {
-      ctx.fillStyle = "#ff8f5a";
+      ctx.fillStyle = bars ? "#ff8f5a" : `rgb(${colour})`;
       ctx.fillRect(x + head * w - 2, y, 4, h);
     }
   }
 
-  return { control, controls, picture, knob, amount, plainKnob, fader, crossfader, slides, slider, fine, pill, button, fineButton, choice, capacitor, lorenz, reading, meter, fit, moved, movedFader, waveBox, resets, withMods, input, output, showMoved };
+  // ---- What works just now ----
+  // The rule for every panel: a control always shows whether it is working, waiting or doing nothing, and why. Give, by
+  // control id, functions that say it in words, or "" when there is nothing to say:
+  //   idle: it changes nothing just now. It is dimmed (it can still be set), and its tooltip starts with the reason.
+  //   waits: it has been told, and does it later. It blinks until then.
+  //   notes: it works, but not as a turn of it would suggest. Nothing shows until it is moved.
+  // say(text) shows a control's words when it is moved, on the page or from a controller. Parts dimmed with dim-key take no
+  // clicks, so a click on one says its data-why. Call the show() it returns when what the functions go by has changed.
+  function working(c, { idle = {}, waits = {}, notes = {}, say = () => {} }) {
+    const ids = [...new Set([...Object.keys(idle), ...Object.keys(waits), ...Object.keys(notes)])].filter(id => c[id]);
+    const words = (set, id) => set[id]?.() || "";
+    const parts = Object.fromEntries(ids.map(id => [id, [...document.querySelectorAll(`[data-param="${id}"]`)]
+      .filter(el => !el.parentElement.closest(`[data-param="${id}"]`)).map(el => ({ el, title: el.title }))]));
+    const was = {};
+    const show = () => {
+      for (const id of ids) {
+        const waiting = words(waits, id), why = waiting ? "" : words(idle, id), now = waiting + "|" + why;
+        if (was[id] === now) continue;
+        was[id] = now;
+        for (const { el, title } of parts[id]) {
+          el.classList.toggle("idle-ctrl", !!why);
+          el.classList.toggle("waits", !!waiting);
+          el.title = why ? why + "\n\n" + title : title;
+        }
+      }
+    };
+    // Said a moment after it moves, if it is still so: something else (a loop just marked, a project opening) may have moved it.
+    const later = {}, opened = performance.now();
+    for (const id of ids) c[id].valueChangedEvent.addListener(() => {
+      if (performance.now() - opened < 1500) return;
+      clearTimeout(later[id]);
+      later[id] = setTimeout(() => { const text = words(waits, id) || words(idle, id) || words(notes, id); if (text) say(text); }, 120);
+    });
+    document.addEventListener("pointerdown", e => {
+      for (const el of document.querySelectorAll(".dim-key[data-why]")) {
+        const r = el.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) return say(el.dataset.why);
+      }
+    }, { capture: true });
+    show();
+    return { show };
+  }
+
+  return { working, look: parts => {
+    Object.assign(look, parts);
+    const root = document.documentElement.classList;
+    root.toggle("lab-readable", !!look.readable);
+    root.toggle("lab-large", look.readable === "large");
+    root.toggle("lab-inline-headers", look.headers === "inline");
+  }, ccSwitch, presets, check, control, controls, picture, key, knob, amount, plainKnob, fader, crossfader, slides, slider, fine, pill, button, fineButton, choice, capacitor, lorenz, reading, meter, fit, moved, movedFader, waveBox, resets, withMods, input, output, showMoved };
 })();

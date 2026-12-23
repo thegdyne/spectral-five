@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 Projects saved with 0.1.0 open as they were: Input starts at 0 dB with Mute off.
 
 - **Input:** a level, a Mute and a meter at the top left, before Drive. CC 28 and CC 88.
 - **Which build is it?** Hover over the nameplate for the version and build number.
+- **Freeze is kept** when your DAW changes its buffer size or restarts its audio. The held sound used to be lost.
+- **The tail is an hour,** not infinite, which some VST3 hosts mishandle.
+- **Linux app:** it starts at 48000 Hz and 512 samples. It used to start at 8000 and 16.
 
 ## 0.1.0
 

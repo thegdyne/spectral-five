@@ -1,0 +1,2 @@
+ea23c8b
+A freeze goes on sounding when the host changes its buffer size or restarts its audio

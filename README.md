@@ -24,8 +24,10 @@ macOS will block it until you clear that.
 
 ### Windows 10 or 11, 64-bit
 
+Windows is still on 0.1.0, which has no Input or Mute.
+
 1. Download the Windows zip from the
-   [latest release](https://github.com/thegdyne/spectral-five/releases/latest). Right-click it,
+   [0.1.0 release](https://github.com/thegdyne/spectral-five/releases/tag/v0.1.0). Right-click it,
    Properties, tick Unblock, then extract it.
 2. Copy `Spectral Five.vst3` into `C:\Program Files\Common Files\VST3` and rescan in your DAW, or
    run `Spectral Five.exe` on its own.
@@ -38,9 +40,9 @@ WebView2, which Windows 11 includes.
 From the [latest release](https://github.com/thegdyne/spectral-five/releases/latest):
 
 - **Ubuntu and Mint:** install the `.deb`, which has the standalone app and the VST3:
-  `sudo apt install ./spectral-five_0.1.0-2_amd64.deb`
+  `sudo apt install ./spectral-five_0.2.0_amd64.deb`
 - **Other systems, for Bitwig and the like:** unpack the VST3 into `~/.vst3`:
-  `mkdir -p ~/.vst3 && tar -xzf spectral-five-0.1.0-vst3-linux.tar.gz -C ~/.vst3`.
+  `mkdir -p ~/.vst3 && tar -xzf spectral-five-0.2.0-vst3-linux.tar.gz -C ~/.vst3`.
   The window needs WebKitGTK 4.1 (`webkit2gtk4.1` on Fedora).
 
 ## Start

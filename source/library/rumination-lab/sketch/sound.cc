@@ -1,5 +1,6 @@
 // The library's sound blocks for a browser: plain functions over them, compiled to WebAssembly by
 // build.sh and called by lab-sketch.js. Not part of any plugin (the plugin build takes .cpp files).
+#include <tuple>
 #include <mutex>
 
 // WebAssembly has one thread here, and its C++ library leaves locks out. These do nothing.
@@ -17,7 +18,9 @@ scoped_lock (mutex&) -> scoped_lock<mutex>;
 }
 
 #include "../sound/Breakup.h"
+#include "../sound/Buffer.h"
 #include "../sound/Capacitors.h"
+#include "../sound/Deck.h"
 #include "../sound/Echo.h"
 #include "../sound/Freeze.h"
 #include "../sound/Input.h"
@@ -28,6 +31,7 @@ scoped_lock (mutex&) -> scoped_lock<mutex>;
 #include "../sound/Rossler.h"
 #include "../sound/Slip.h"
 #include "../sound/Sloths.h"
+#include "../sound/Window.h"
 
 #define EXPORT(name) __attribute__ ((export_name (name)))
 
@@ -36,7 +40,8 @@ namespace
 using namespace rumination;
 constexpr std::size_t most = 128;
 float inL[most], inR[most], outL[most], outR[most], extra[most];   // a block in and out
-float values[512];                                                // settings in, readings out
+float sendL[most], sendR[most];                                    // what a window sends
+float values[2048];                                                // settings in, readings out
 
 float value (int i) { return values[i]; }
 bool isOn (int i) { return values[i] >= 0.5f; }
@@ -64,7 +69,7 @@ extern "C"
 {
 EXPORT ("buffers") float* buffers (int which)
 {
-    float* all[] { inL, inR, outL, outR, extra, values };
+    float* all[] { inL, inR, outL, outR, extra, values, sendL, sendR };
     return all[which];
 }
 
@@ -159,29 +164,131 @@ EXPORT ("looper_read") int looperRead (Looper* b)
 EXPORT ("freeze_new") Freeze* freezeNew (double rate, double seconds, int channels) { auto* b = new Freeze; b->prepare (rate, seconds, channels); return b; }
 EXPORT ("freeze_set") void freezeSet (Freeze* b)
 {
-    b->set ({ isOn (0), value (1), value (2), value (3), isOn (7), value (8), isOn (10) }, { value (4), value (5), value (6) });
+    b->set ({ isOn (0), value (1), value (2), value (3), isOn (7), value (8), isOn (10), isOn (12) }, { value (4), value (5), value (6) });
     if (isOn (9))
         b->restart();
+    if (isOn (11))
+        b->clear();
 }
 EXPORT ("freeze_run") void freezeRun (Freeze* b, int n) { run (*b, n); }
-// Where the loop is, and the waveform: what was frozen while it is on, else what is being recorded.
+// Where the loop is, every block. With pictures (13 on): the whole buffer and a close-up from 14 to 15 (parts of the whole;
+// 14 below 0 is around the loop), each 800 peaks: what was frozen while it is on, else what is being recorded.
 EXPORT ("freeze_read") void freezeRead (Freeze* b)
 {
+    const auto pictures = isOn (13);
+    auto from = static_cast<double> (value (14)), to = static_cast<double> (value (15));
     const auto& now = b->where();
     const float readings[] { b->isOn() ? 1.0f : 0.0f, static_cast<float> (now.position), static_cast<float> (now.length), static_cast<float> (now.semitones),
                              static_cast<float> (b->shownBegin()), static_cast<float> (b->shownLength()), static_cast<float> (b->shownHead()),
                              b->takeHit() ? 1.0f : 0.0f };
     std::copy (std::begin (readings), std::end (readings), values);
-    std::array<float, Freeze::columns> wave;
-    b->wave (wave, b->isOn());
-    std::copy (wave.begin(), wave.end(), values + 8);
-    // A close-up around the loop: where it starts and ends in the buffer, then its peaks.
-    const auto around = b->zoomAround();
-    values[208] = static_cast<float> (around.first);
-    values[209] = static_cast<float> (around.second);
-    b->zoom (wave, around.first, around.second, b->isOn());
-    std::copy (wave.begin(), wave.end(), values + 210);
+    if (! pictures)
+        return;
+    if (from < 0.0)
+        std::tie (from, to) = b->zoomAround();
+    values[8] = static_cast<float> (from);
+    values[9] = static_cast<float> (to);
+    b->peaks (std::span<float> { values + 16, 800 }, 0.0, 1.0, b->isOn());
+    b->peaks (std::span<float> { values + 816, 800 }, from, to, b->isOn());
 }
+
+// One buffer and its windows (Hold Music). The buffer records the block first, then each window plays it.
+EXPORT ("buffer_new") Buffer* bufferNew (double rate, double seconds, int channels) { auto* b = new Buffer; b->prepare (rate, seconds, channels); return b; }
+EXPORT ("buffer_set") void bufferSet (Buffer* b)
+{
+    if (isOn (1))
+        b->clear();
+    b->set (isOn (0));
+}
+EXPORT ("buffer_run") void bufferRun (Buffer* b, int n)
+{
+    for (int i = 0; i < n; ++i)
+        b->record ({ inL[i], inR[i] });
+}
+// The buffer from 0 to 1 and a close-up from 2 to 3 (parts of the whole), each 800 peaks, from 16 and 816; then
+// whether it is frozen and how much is recorded, at 0 and 1.
+EXPORT ("buffer_read") void bufferRead (Buffer* b)
+{
+    const auto wholeFrom = static_cast<double> (value (0)), wholeTo = static_cast<double> (value (1));
+    const auto from = static_cast<double> (value (2)), to = static_cast<double> (value (3));
+    b->peaks (std::span<float> { values + 16, 800 }, wholeFrom, wholeTo);
+    b->peaks (std::span<float> { values + 816, 800 }, from, to);
+    values[0] = b->isOn() ? 1.0f : 0.0f;
+    values[1] = static_cast<float> (b->recordedSeconds());
+}
+EXPORT ("window_new") Window* windowNew (double rate, int seed) { auto* w = new Window; w->prepare (rate, static_cast<std::uint32_t> (seed)); return w; }
+// position, size, semitones, speed, grain, playing, grains, cloud, shimmer, width, slices, then which are off as two
+// 16-bit halves (a float holds 24 bits exactly, not 32), how many times it has been sent back to its start, two that
+// were the clock's and aren't used, and, unsliced, its send.
+EXPORT ("window_set") void windowSet (Window* w, Buffer* b)
+{
+    const auto off = static_cast<std::uint32_t> (std::lround (value (11))) | (static_cast<std::uint32_t> (std::lround (value (12))) << 16);
+    Window::Settings settings { value (0), value (1), value (2), value (3), value (4), isOn (5), isOn (6), value (7), value (8), value (9),
+                                static_cast<int> (std::lround (value (10))), off, static_cast<std::uint32_t> (std::lround (value (13))) };
+    settings.send = value (16);
+    w->set (settings, *b);
+    // Then each of 16 slices' own settings, from 20: chance, semitones, level, reverse, retrig, nudge, send, then its
+    // Vary: pitch, level, retrig, nudge, send, reverse.
+    for (int k = 0; k < 16; ++k)
+    {
+        const auto* s = values + 20 + 13 * k;
+        w->slice (k, { s[0], s[1], s[2], s[3] >= 0.5f, static_cast<int> (std::lround (s[4])), s[5], s[6],
+                       s[7], s[8], s[9], s[10], s[11], s[12] });
+    }
+}
+EXPORT ("window_run") void windowRun (Window* w, Buffer* b, int n)
+{
+    for (int i = 0; i < n; ++i)
+    {
+        const auto out = w->tick (*b);
+        outL[i] = out.left;
+        outR[i] = out.right;
+        const auto sent = w->sent();
+        sendL[i] = sent.left;
+        sendR[i] = sent.right;
+    }
+}
+EXPORT ("window_read") void windowRead (Window* w, Buffer* b)
+{
+    values[0] = static_cast<float> (w->shownBegin (*b));
+    values[1] = static_cast<float> (w->shownLength (*b));
+    values[2] = static_cast<float> (w->shownHead (*b));
+}
+
+// The slice deck (Deck.h): one buffer, one window, its sends, the Space, Balance and the ceiling.
+EXPORT ("deck_new") Deck* deckNew (double rate, double seconds) { auto* d = new Deck; d->prepare (rate, static_cast<int> (most), seconds); return d; }
+// record, play, reverse, rtz, eject, then six that were the clock's and aren't used (a sketch has no host); then the
+// window: position, size, pitch, speed, grain, pan, level, send, slices, off as two 16-bit halves; the Space: type,
+// size, decay, tone, return; balance. Each slice's own settings from 40, 13 each, as window_set's.
+EXPORT ("deck_set") void deckSet (Deck* d)
+{
+    Deck::Settings s;
+    s.record = isOn (0); s.play = isOn (1); s.reverse = isOn (2); s.rtz = isOn (3); s.eject = isOn (4);
+    s.position = value (11); s.size = value (12); s.pitch = value (13); s.speed = value (14); s.grain = value (15);
+    s.pan = value (16); s.level = value (17); s.send = value (18); s.slices = whole (19);
+    s.off = static_cast<std::uint32_t> (whole (20)) | (static_cast<std::uint32_t> (whole (21)) << 16);
+    s.spaceType = whole (22); s.spaceSize = value (23); s.spaceDecay = value (24); s.spaceTone = value (25);
+    s.spaceReturn = value (26); s.balance = value (27);
+    for (int k = 0; k < Deck::slots; ++k)
+    {
+        const auto* v = values + 40 + 13 * k;
+        s.locks[static_cast<std::size_t> (k)] = { v[0], v[1], v[2], v[3] >= 0.5f, static_cast<int> (std::lround (v[4])), v[5], v[6],
+                                                  v[7], v[8], v[9], v[10], v[11], v[12] };
+    }
+    d->set (s);
+}
+EXPORT ("deck_run") void deckRun (Deck* d, int n) { d->process (inL, inR, outL, outR, n); }
+// begin, size, head, heard, frozen, recorded (seconds), beat, following, bpm, speed (as played), ejects
+EXPORT ("deck_read") void deckRead (Deck* d)
+{
+    const auto& r = d->read();
+    const double out[] { r.begin, r.size, r.head, r.heard ? 1.0 : 0.0, r.frozen ? 1.0 : 0.0, r.recorded, r.beat ? 1.0 : 0.0,
+                         r.following ? 1.0 : 0.0, r.bpm, r.speed, static_cast<double> (r.ejects) };
+    for (std::size_t i = 0; i < std::size (out); ++i)
+        values[i] = static_cast<float> (out[i]);
+}
+// Its buffer, for buffer_read's pictures.
+EXPORT ("deck_tape") Buffer* deckTape (Deck* d) { return &d->tape(); }
 
 EXPORT ("sloths_new") Sloths* slothsNew (int seed) { auto* b = new Sloths; b->start (static_cast<std::uint32_t> (seed)); return b; }
 EXPORT ("sloths_kick") void slothsKick (Sloths* b) { b->kick(); }
