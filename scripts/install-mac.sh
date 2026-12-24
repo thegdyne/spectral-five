@@ -15,7 +15,7 @@ set -euo pipefail
 # VERSION say, written out because the script runs on its own. Set VERSION for each release.
 REPO="thegdyne/spectral-five"
 PRODUCT_NAME="Spectral Five"
-VERSION="0.2.0"
+VERSION="0.2.1"
 AU_CODES="aumf Spc5 Rmlb"   # type, plugin, manufacturer
 
 main() {
