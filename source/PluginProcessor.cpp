@@ -290,7 +290,7 @@ PluginProcessor::PluginProcessor()
       parameters (*this, nullptr, stateType, makeParameterLayout()),
       learn (midiTargets (*this))
 {
-    const auto add = [this] (const auto* p) { values.emplace_back (p, &raw (parameters, p->id)); };
+    const auto add = [this] (const auto* p) { values.add (p, &raw (parameters, p->id)); };
     for (const auto* p : capsule::param::floats)
         add (p);
     for (const auto* p : capsule::param::stepped)
@@ -305,9 +305,8 @@ PluginProcessor::PluginProcessor()
 
 float PluginProcessor::value (const void* parameter) const noexcept
 {
-    for (const auto& [key, atomic] : values)
-        if (key == parameter)
-            return atomic->load (std::memory_order_relaxed);
+    if (const auto* found = values.find (parameter))
+        return found->load (std::memory_order_relaxed);
     jassertfalse;
     return 0.0f;
 }
@@ -366,9 +365,8 @@ juce::var PluginProcessor::positionForText (const juce::String& id, const juce::
     const auto describeAt = [&] (float position) {
         const auto moved = parameter->convertFrom0to1 (position);
         const auto get = [&] (const auto& entry) {
-            for (const auto& [k, atomic] : values)
-                if (k == &entry)
-                    return atomic == target ? moved : atomic->load (std::memory_order_relaxed);
+            if (const auto* found = values.find (&entry))
+                return found == target ? moved : found->load (std::memory_order_relaxed);
             jassertfalse;
             return 0.0f;
         };
@@ -607,11 +605,12 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 
     passTempo (dsp, getPlayHead());
     dsp.process (left, right, samples, capsule::Capsule::read (getter()));
-    // `values` is in the host's parameter order.
+    // all() is in the host's parameter order.
     passMoves (dsp, [this] (const auto& entry, float value) {
-        const auto at = std::find_if (values.begin(), values.end(), [&] (const auto& v) { return v.first == &entry; });
-        if (at != values.end())
-            if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (getParameters().getUnchecked (static_cast<int> (at - values.begin()))))
+        const auto& all = values.all();
+        const auto at = std::find_if (all.begin(), all.end(), [&] (const auto& v) { return v.first == &entry; });
+        if (at != all.end())
+            if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (getParameters().getUnchecked (static_cast<int> (at - all.begin()))))
                 setFromAudioThread (*p, p->convertTo0to1 (value));
     });
 }
