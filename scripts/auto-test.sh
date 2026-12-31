@@ -9,7 +9,7 @@
 #   open-starter  starter-next             built and unit tested: the library, before it goes to main
 #   open-starter  main                     the test host: its tests proved, then the other plugins played as installed
 #
-# On Linux it is only this plugin, in the build container: built, unit tested, and its Standalone opened for 16 seconds to see
+# On Linux it is only this plugin, in the build container: built, unit tested, and its Standalone opened for half a minute, playing itself, to see
 # how much of the processor the panel and the sound take (scripts/weight.sh). Its result is <its name>-linux.txt.
 #
 # Usage: scripts/auto-test.sh           keeps going
@@ -187,7 +187,7 @@ linux_round() {   # the commit
     say "Building the .deb and the VST3"
     (cd "$work" && scripts/release.sh) >>"$log" 2>&1 || { say "FAILED: the release build"; return 1; }
     if [ -x "$work/scripts/weight.sh" ]; then
-        say "How heavy it is: it opens for 16 seconds, and may make a sound. Leave its window in view"
+        say "How heavy it is: it opens for half a minute and plays itself, silently. Leave its window in view"
         (cd "$work" && scripts/weight.sh) 2>&1 | tee -a "$log"
         [ "${PIPESTATUS[0]}" = 0 ] || { say "FAILED: too heavy, or it didn't run"; return 1; }
     fi
