@@ -32,6 +32,8 @@ public:
         sides = {};
         gain = gainTo;
         soft = softTo;
+        filling = 0;
+        resting = softTo <= 0.0f;
     }
 
     void set (const Settings& s) noexcept
@@ -43,7 +45,23 @@ public:
     Frame tick (Frame in) noexcept
     {
         gain += (gainTo - gain) * glide;
-        soft += (softTo - soft) * glide;
+        if (resting && softTo > 0.0f)
+        {
+            // The filter holds sound from before the rest: it is filled again before any of it is heard, a millisecond.
+            resting = false;
+            filling = latencySamples + 1;
+        }
+        if (filling > 0)
+            --filling;
+        else
+            soft += (softTo - soft) * glide;
+        if (softTo <= 0.0f && soft < 1.0e-6f)
+        {
+            soft = 0.0f;
+            resting = true;
+        }
+        if (resting)
+            return { late (sides[0], in.left * gain), late (sides[1], in.right * gain) };
         return { shape (sides[0], in.left * gain), shape (sides[1], in.right * gain) };
     }
 
@@ -82,6 +100,13 @@ private:
         Recent<slowTaps> slow;   // as it came in
         Recent<fastTaps> fast;   // at 4 times the rate, after the tanh
     };
+
+    // As late as ever, and untouched.
+    static float late (Side& side, float sample) noexcept
+    {
+        side.slow.push (sample);
+        return side.slow.oldest();
+    }
 
     float shape (Side& side, float sample) noexcept
     {
@@ -137,6 +162,8 @@ private:
     }
 
     float glide = 0.01f, gain = 1.0f, gainTo = 1.0f, soft = 0.0f, softTo = 0.0f;
+    bool resting = true;
+    int filling = 0;
     std::array<std::array<float, slowTaps>, times> up {};
     std::array<float, fastTaps> down {};
     std::array<Side, 2> sides;
