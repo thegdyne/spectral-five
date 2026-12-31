@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Lighter:** Drive rests at 0 dB and below, where it changes nothing. That was half of what the plugin did as it opens. It sounds the same.
+- **Linux:** a message to the panel is always sent whole. One cut short could kill the panel.
+
 ## 0.2.1
 
 - **Light on Linux:** the panel is drawn with far less work. On Linux it could lag, and take most of a processor core.

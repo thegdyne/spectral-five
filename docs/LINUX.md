@@ -55,3 +55,5 @@ Exit codes: 0, every change reached the host on the audio thread (through `proce
 
 ## Why the build script edits JUCE
 JUCE opens WebKit and GTK by their development file names (`libwebkit2gtk-4.1.so`), which only exist when the `-dev` packages are installed. `scripts/container/cmake-build.sh` switches those to the runtime names (`.so.0`) for the build and puts the JUCE file back afterwards, so the submodule stays clean.
+
+JUCE sends the panel everything through a pipe, and when a signal comes half way through a message the rest of it is lost. The panel understands nothing after that, and dies. The same script mends it, so all of every message is sent. It stops the build if JUCE no longer has the line it changes.

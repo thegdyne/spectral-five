@@ -17,6 +17,9 @@ cp "$WEB" build-linux/.web.orig
 trap 'cp build-linux/.web.orig "$WEB"; rm -f build-linux/.web.orig' EXIT
 sed -i 's/"libgtk-3\.so"/"libgtk-3.so.0"/; s/"libglib-2\.0\.so"/"libglib-2.0.so.0"/; s/"libwebkit2gtk-4\.1\.so"/"libwebkit2gtk-4.1.so.0"/; s/"libjavascriptcoregtk-4\.1\.so"/"libjavascriptcoregtk-4.1.so.0"/; s/"libsoup-3\.0\.so"/"libsoup-3.0.so.0"/' "$WEB"
 grep -q '"libwebkit2gtk-4.1.so.0"' "$WEB"
+# What JUCE sends the panel through a pipe is cut short when a signal comes half way, and nothing after it is understood: the panel dies. All of it is sent.
+perl -0pi -e 's/if \(bytesWritten != -1 \|\| errno != EINTR\)\s*break;\s*if \(bytesWritten >= 0\)\s*\{(\s*data \+= bytesWritten;\s*numBytes -= \(size_t\) bytesWritten;)\s*\}/if (bytesWritten == -1) { if (errno == EINTR) continue; break; }$1 if (numBytes == 0) break;/' "$WEB"
+grep -q 'if (numBytes == 0) break;' "$WEB"
 CC=clang CXX=clang++ cmake -B "$DIR" -G Ninja -DCMAKE_BUILD_TYPE="$TYPE" -DPLUGIN_LTO="${PLUGIN_LTO:-OFF}" \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache . > /dev/null
 cmake --build "$DIR" --target "$@"
