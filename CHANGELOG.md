@@ -4,6 +4,7 @@
 
 - **Lighter:** Drive rests at 0 dB and below, where it changes nothing. That was half of what the plugin did as it opens. It sounds the same.
 - **Linux:** a message to the panel is always sent whole. One cut short could kill the panel.
+- **Lighter on Linux while it plays:** the screen is drawn in turn with the rest of the panel, not on every frame.
 
 ## 0.2.1
 

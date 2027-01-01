@@ -386,14 +386,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  // Once a screen frame at most, after a control or the sound has changed.
+  // Once a screen frame at most, after a control or the sound has changed. On Linux, in its turn (Lab.inTurn).
   let waiting = false;
   function redraw() {
     if (waiting) return;
     waiting = true;
     requestAnimationFrame(() => {
       waiting = false;
-      drawSpectrum(spectrumNow());
+      Lab.inTurn(canvas, () => drawSpectrum(spectrumNow()));
     });
   }
   Object.values(c).forEach(control => control.valueChangedEvent.addListener(redraw));

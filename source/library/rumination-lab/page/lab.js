@@ -152,7 +152,7 @@ window.Lab = (() => {
   function nextTurn(now) {
     if (now - lastTurn < 28) return requestAnimationFrame(nextTurn);
     lastTurn = now;
-    const isScreen = el => el.matches(".display canvas"), take = el => { const draw = waiting.get(el); waiting.delete(el); return draw() !== false; };
+    const isScreen = el => el.matches(".display canvas, .screen canvas"), take = el => { const draw = waiting.get(el); waiting.delete(el); return draw() !== false; };
     const screen = [...waiting.keys()].find(isScreen);
     if (screen && !screenLast) { screenLast = true; take(screen); }
     else {
@@ -972,5 +972,5 @@ window.Lab = (() => {
     root.toggle("lab-readable", !!look.readable);
     root.toggle("lab-large", look.readable === "large");
     root.toggle("lab-inline-headers", look.headers === "inline");
-  }, ccSwitch, presets, check, control, controls, picture, key, knob, amount, plainKnob, fader, crossfader, slides, slider, fine, pill, button, fineButton, choice, capacitor, lorenz, reading, meter, fit, moved, movedFader, waveBox, resets, withMods, input, output, showMoved };
+  }, ccSwitch, presets, check, control, controls, picture, inTurn, key, knob, amount, plainKnob, fader, crossfader, slides, slider, fine, pill, button, fineButton, choice, capacitor, lorenz, reading, meter, fit, moved, movedFader, waveBox, resets, withMods, input, output, showMoved };
 })();
