@@ -145,18 +145,22 @@ window.Lab = (() => {
   // the screen (a canvas in .display) one time and one section (.pane, .plate, .well, the header) the next, each in its
   // turn. draw() returns false when nothing had changed, and the next section has the turn. Elsewhere it is drawn straight away.
   // Such a page has the class lab-light, which also takes the widest shadows off (lab.css). scripts/weight.sh measures it.
+  // How often a turn comes round is 28 ms, or what the page asks for: <html data-turn="14"> is every screen frame. The screen
+  // has one turn for each of the sections', or more: data-screen-turns="3". Never both at once. Only for a page that passes
+  // weight.sh with them.
   const takesTurns = /Linux/.test(navigator.userAgent), waiting = new Map();
-  let turning = false, screenLast = false;
+  const turnMs = Number(document.documentElement.dataset.turn) || 28, screenTurns = Number(document.documentElement.dataset.screenTurns) || 1;
+  let turning = false, screenRun = 0;
   document.documentElement.classList.toggle("lab-light", takesTurns);
   let lastTurn = 0;
   function nextTurn(now) {
-    if (now - lastTurn < 28) return requestAnimationFrame(nextTurn);
+    if (now - lastTurn < turnMs) return requestAnimationFrame(nextTurn);
     lastTurn = now;
     const isScreen = el => el.matches(".display canvas, .screen canvas"), take = el => { const draw = waiting.get(el); waiting.delete(el); return draw() !== false; };
     const screen = [...waiting.keys()].find(isScreen);
-    if (screen && !screenLast) { screenLast = true; take(screen); }
+    if (screen && (screenRun < screenTurns || waiting.size === 1)) { screenRun++; take(screen); }
     else {
-      screenLast = false;
+      screenRun = 0;
       for (let drew = false; !drew;) {
         const rest = [...waiting.keys()].filter(el => !isScreen(el));
         if (!rest.length) break;
